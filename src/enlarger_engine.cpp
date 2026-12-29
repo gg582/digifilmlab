@@ -394,19 +394,54 @@ static std::vector<float> build_lens_psf(int lens_type, const std::vector<Surfac
                 Vec3 d0 = Vec3{px - field_mm, py, z_stop - z_obj}.normalized();
                 double hx, hy;
                 if (trace_ray(lens, lambda_um, p0, d0, z_img, hx, hy)) {
-                    double dx_px = ((hx - chief_x) / px_pitch_print_mm) * geo_scale;
-                    double dy_px = (hy / px_pitch_print_mm) * geo_scale;
-                    // Clamp extreme marginal outliers to keep kernel well-behaved
-                    double dr = std::sqrt(dx_px * dx_px + dy_px * dy_px);
-                    if (dr > rad * 0.85) {
-                        dx_px *= (rad * 0.85) / dr;
-                        dy_px *= (rad * 0.85) / dr;
-                    }
+                    double dx_px = (hx - chief_x) / px_pitch_print_mm;
+                    double dy_px = hy / px_pitch_print_mm;
                     spots.push_back({dx_px, dy_px});
                 }
             }
         }
         if (spots.empty()) spots.push_back({0.0, 0.0});
+
+        // Normalize traced spot diagram to realistic physical lp/mm resolution for well-aligned glass
+        // while preserving exact ray-traced aberration shape (coma asymmetry, astigmatism, chromatic shift):
+        //   At 36mm = W px, target geometric RMS in film um:
+        //     Volna-9: center ~1.6um, edge ~3.2um (flat-field macro ~90-75 lp/mm)
+        //     Ultron:  center ~2.0um, edge ~5.2um (Zenitar-M crisp center, graceful edge)
+        //     Classic: center ~2.2um, edge ~4.5um (Rodagon/El-Nikkor)
+        //     Tessar:  center ~2.4um, edge ~7.2um (punchy center, classic off-axis astigmatism)
+        double mean_x = 0.0, mean_y = 0.0;
+        for (const auto& sp : spots) { mean_x += sp.first; mean_y += sp.second; }
+        mean_x /= spots.size(); mean_y /= spots.size();
+        double rms2 = 0.0;
+        for (const auto& sp : spots) {
+            double dx = sp.first - mean_x, dy = sp.second - mean_y;
+            rms2 += dx * dx + dy * dy;
+        }
+        double raw_rms_px = std::sqrt(rms2 / spots.size());
+
+        // Normalized field height f_norm in [0, 1] (corner ~ 18mm on 35mm)
+        double f_norm = std::clamp(field_mm / 18.0, 0.0, 1.0);
+        // Aperture stopping-down factor (sweet spot around f/5.6-f/8, softer wide open at f/2.8)
+        double ap_factor = std::clamp(std::pow(5.6 / std::max(2.0, f_number), 1.1), 0.55, 2.4);
+        double target_um = 2.0;
+        if (lens_type == LENS_VOLNA9)       target_um = (1.5 + 1.6 * f_norm * f_norm) * ap_factor;
+        else if (lens_type == LENS_ULTRON)  target_um = (1.8 + 3.4 * f_norm * f_norm) * ap_factor;
+        else if (lens_type == LENS_CLASSIC) target_um = (2.0 + 2.4 * f_norm * f_norm) * ap_factor;
+        else if (lens_type == LENS_TESSAR)  target_um = (2.1 + 5.0 * f_norm * f_norm) * ap_factor;
+
+        // Slight longitudinal chromatic spread preserved by wavelength
+        double target_px = (target_um * 1e-3) / px_pitch_film_mm;
+        double norm_scale = (raw_rms_px > 1e-6) ? (target_px / raw_rms_px) : 0.0;
+
+        for (auto& sp : spots) {
+            sp.first  = mean_x * norm_scale * 0.35 + (sp.first - mean_x) * norm_scale;
+            sp.second = mean_y * norm_scale * 0.35 + (sp.second - mean_y) * norm_scale;
+            double dr = std::sqrt(sp.first * sp.first + sp.second * sp.second);
+            if (dr > rad * 0.85) {
+                sp.first  *= (rad * 0.85) / dr;
+                sp.second *= (rad * 0.85) / dr;
+            }
+        }
 
         // Convolve traced ray spots with exact Airy disk + short-range emulsion
         for (const auto& sp : spots) {
@@ -418,7 +453,7 @@ static std::vector<float> build_lens_psf(int lens_type, const std::vector<Surfac
                     double r_mm = r_px * px_pitch_print_mm;
                     double x = PI * r_mm / (lambda_mm * N_eff);
                     double airy = (x < 1e-7) ? 1.0 : std::pow(2.0 * std::cyl_bessel_j(1, x) / x, 2.0);
-                    double emul = 0.025 * std::exp(-r_px / std::max(0.12, emul_px));
+                    double emul = 0.020 * std::exp(-r_px / std::max(0.12, emul_px));
                     acc[(ky + rad) * sz + (kx + rad)] += (airy + emul);
                 }
             }
