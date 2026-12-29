@@ -16,6 +16,7 @@ RequestExecutionLevel user
 Section "Install"
     SetOutPath "$INSTDIR"
     File "dist_win\digiFilmLab.exe"
+    File /nonfatal "dist_win\*.dll"
     File "dist_win\digifilmlab.py"
     File "dist_win\digifilmlab.ico"
     File "dist_win\README.md"

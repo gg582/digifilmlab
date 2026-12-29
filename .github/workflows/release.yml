@@ -70,7 +70,8 @@ jobs:
           cp -r profiles AppDir/usr/share/digifilmlab/
           cp packaging/digifilmlab.desktop AppDir/
           cp packaging/digifilmlab.svg AppDir/
-          cp packaging/digifilmlab.svg AppDir/.DirIcon
+          cp packaging/digifilmlab.png AppDir/
+          cp packaging/digifilmlab.png AppDir/.DirIcon
 
           # Bundle libjpeg and libgomp next to binary
           ldd bin/digifilmlab-engine | awk '/libjpeg|libgomp/ {print $3}' | xargs -r -I{} cp -L {} AppDir/usr/lib/
@@ -151,20 +152,41 @@ jobs:
             echo "version=${{ github.event.inputs.tag || 'v1.0.0' }}" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Ensure NSIS is installed
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) {
+            choco install -y nsis --no-progress
+          }
+
       - uses: msys2/setup-msys2@v2
         with:
           msystem: ${{ matrix.msystem }}
           update: false
+          suppress-deprecation-warnings: msystem-mingw32
           install: >-
             ${{ matrix.pkg_prefix }}-toolchain
-            ${{ matrix.pkg_prefix }}-libjpeg-turbo
-            ${{ matrix.pkg_prefix }}-nsis
+            ${{ matrix.arch != 'i386' && format('{0}-libjpeg-turbo', matrix.pkg_prefix) || 'cmake make' }}
 
       - name: Build Windows engine & GUI launcher (${{ matrix.arch }})
         shell: msys2 {0}
         run: |
           mkdir -p dist_win/bin
-          ${{ matrix.cxx }} -std=c++17 -O3 ${{ matrix.omp_flag }} src/enlarger_engine.cpp -ljpeg -o dist_win/bin/digifilmlab-engine.exe
+
+          if [ "${{ matrix.arch }}" = "i386" ]; then
+            curl -L -o libjpeg-turbo.tar.gz https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.1.0/libjpeg-turbo-3.1.0.tar.gz
+            tar xf libjpeg-turbo.tar.gz
+            cmake -S libjpeg-turbo-3.1.0 -B build_jpeg -G "Unix Makefiles" \
+              -DCMAKE_C_COMPILER=gcc -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DWITH_SIMD=OFF -DWITH_TURBOJPEG=OFF
+            cmake --build build_jpeg -j4
+            ${{ matrix.cxx }} -std=c++17 -O3 ${{ matrix.omp_flag }} \
+              -Ilibjpeg-turbo-3.1.0/src -Ibuild_jpeg \
+              src/enlarger_engine.cpp build_jpeg/libjpeg.a \
+              -o dist_win/bin/digifilmlab-engine.exe
+          else
+            ${{ matrix.cxx }} -std=c++17 -O3 ${{ matrix.omp_flag }} src/enlarger_engine.cpp -ljpeg -o dist_win/bin/digifilmlab-engine.exe
+          fi
+
           ${{ matrix.cxx }} -std=c++17 -O2 -mwindows packaging/win_launcher.cpp -o dist_win/digiFilmLab.exe
 
           # Bundle required runtime DLLs alongside binaries
@@ -177,7 +199,7 @@ jobs:
           cp -r profiles dist_win/
 
           OUT="digiFilmLab-${{ steps.ver.outputs.version }}-windows-${{ matrix.arch }}-setup.exe"
-          makensis -DOUT_FILE="$OUT" packaging/installer.nsi
+          MSYS_NO_PATHCONV=1 "/c/Program Files (x86)/NSIS/makensis.exe" /NOCD /DOUT_FILE="$OUT" packaging/installer.nsi
           ls -lh "$OUT"
 
       - uses: actions/upload-artifact@v4
@@ -191,7 +213,7 @@ jobs:
       matrix:
         include:
           - arch: arm64
-            runner: macos-14
+            runner: macos-15
           - arch: amd64
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
@@ -208,6 +230,8 @@ jobs:
           fi
 
       - name: Install dependencies via Homebrew
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
         run: brew install libjpeg-turbo libomp
 
       - name: Build macOS .app bundle & .dmg (${{ matrix.arch }})
@@ -237,9 +261,13 @@ jobs:
 
           # Build macOS .icns icon from 512px PNG
           mkdir -p digifilmlab.iconset
-          for sz in 16 32 64 128 256 512; do
+          for sz in 16 32 128 256 512; do
             sips -z $sz $sz packaging/digifilmlab.png --out "digifilmlab.iconset/icon_${sz}x${sz}.png" >/dev/null
           done
+          sips -z 32 32 packaging/digifilmlab.png --out "digifilmlab.iconset/icon_16x16@2x.png" >/dev/null
+          sips -z 64 64 packaging/digifilmlab.png --out "digifilmlab.iconset/icon_32x32@2x.png" >/dev/null
+          sips -z 256 256 packaging/digifilmlab.png --out "digifilmlab.iconset/icon_128x128@2x.png" >/dev/null
+          sips -z 512 512 packaging/digifilmlab.png --out "digifilmlab.iconset/icon_256x256@2x.png" >/dev/null
           iconutil -c icns digifilmlab.iconset -o "dmg_stage/digiFilmLab.app/Contents/Resources/digifilmlab.icns"
 
           cat > "dmg_stage/digiFilmLab.app/Contents/MacOS/digiFilmLab" << 'EOF'
