@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=digiFilmLab
+Comment=Physical Optical Enlarger & Paper Subsurface Scattering Simulator
+Exec=digiFilmLab %f
+Icon=digifilmlab
+Categories=Graphics;Photography;
+Terminal=false

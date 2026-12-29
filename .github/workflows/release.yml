@@ -1,0 +1,316 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. v1.0.0)'
+        required: false
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  linux-appimage:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            appimage_arch: x86_64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            appimage_arch: aarch64
+          - arch: i386
+            runner: ubuntu-24.04
+            appimage_arch: i686
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine version
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "version=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${{ github.event.inputs.tag || 'v1.0.0' }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install build dependencies (${{ matrix.arch }})
+        run: |
+          if [ "${{ matrix.arch }}" = "i386" ]; then
+            sudo dpkg --add-architecture i386
+            sudo apt-get update
+            sudo apt-get install -y g++-multilib libjpeg-turbo8-dev:i386 file
+          else
+            sudo apt-get update
+            sudo apt-get install -y g++ libjpeg-dev file
+          fi
+
+      - name: Build engine (${{ matrix.arch }})
+        run: |
+          if [ "${{ matrix.arch }}" = "i386" ]; then
+            make CXXFLAGS="-std=c++17 -O3 -m32 -fopenmp"
+          else
+            make CXXFLAGS="-std=c++17 -O3 -fopenmp"
+          fi
+          file bin/digifilmlab-engine
+
+      - name: Assemble AppDir & build AppImage
+        run: |
+          mkdir -p AppDir/usr/bin AppDir/usr/lib AppDir/usr/share/digifilmlab/bin
+          cp bin/digifilmlab-engine AppDir/usr/share/digifilmlab/bin/
+          cp digifilmlab.py AppDir/usr/share/digifilmlab/
+          cp -r profiles AppDir/usr/share/digifilmlab/
+          cp packaging/digifilmlab.desktop AppDir/
+          cp packaging/digifilmlab.svg AppDir/
+          cp packaging/digifilmlab.svg AppDir/.DirIcon
+
+          # Bundle libjpeg and libgomp next to binary
+          ldd bin/digifilmlab-engine | awk '/libjpeg|libgomp/ {print $3}' | xargs -r -I{} cp -L {} AppDir/usr/lib/
+
+          cat > AppDir/usr/bin/digiFilmLab << 'EOF'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          export LD_LIBRARY_PATH="$HERE/../lib:${LD_LIBRARY_PATH}"
+          exec python3 "$HERE/../share/digifilmlab/digifilmlab.py" "$@"
+          EOF
+          chmod +x AppDir/usr/bin/digiFilmLab
+
+          cat > AppDir/AppRun << 'EOF'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          export LD_LIBRARY_PATH="$HERE/usr/lib:${LD_LIBRARY_PATH}"
+          exec "$HERE/usr/bin/digiFilmLab" "$@"
+          EOF
+          chmod +x AppDir/AppRun
+
+          OUT="digiFilmLab-${{ steps.ver.outputs.version }}-linux-${{ matrix.arch }}.AppImage"
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            curl -L -o appimagetool "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-aarch64.AppImage"
+            chmod +x appimagetool
+            ARCH=aarch64 ./appimagetool --appimage-extract-and-run AppDir "$OUT"
+          elif [ "${{ matrix.arch }}" = "i386" ]; then
+            curl -L -o appimagetool "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+            curl -L -o runtime-i686 "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-i686"
+            chmod +x appimagetool
+            ARCH=i686 ./appimagetool --appimage-extract-and-run --runtime-file runtime-i686 AppDir "$OUT"
+          else
+            curl -L -o appimagetool "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+            chmod +x appimagetool
+            ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir "$OUT"
+          fi
+          chmod +x "$OUT"
+          ls -lh "$OUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: digiFilmLab-*.AppImage
+
+  windows-exe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: windows-latest
+            msystem: UCRT64
+            pkg_prefix: mingw-w64-ucrt-x86_64
+            cxx: g++
+            omp_flag: -fopenmp
+          - arch: i386
+            runner: windows-latest
+            msystem: MINGW32
+            pkg_prefix: mingw-w64-i686
+            cxx: g++
+            omp_flag: -fopenmp
+          - arch: arm64
+            runner: windows-11-arm
+            msystem: CLANGARM64
+            pkg_prefix: mingw-w64-clang-aarch64
+            cxx: clang++
+            omp_flag: -fopenmp
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "version=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${{ github.event.inputs.tag || 'v1.0.0' }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.msystem }}
+          update: false
+          install: >-
+            ${{ matrix.pkg_prefix }}-toolchain
+            ${{ matrix.pkg_prefix }}-libjpeg-turbo
+            ${{ matrix.pkg_prefix }}-nsis
+
+      - name: Build Windows engine & GUI launcher (${{ matrix.arch }})
+        shell: msys2 {0}
+        run: |
+          mkdir -p dist_win/bin
+          ${{ matrix.cxx }} -std=c++17 -O3 ${{ matrix.omp_flag }} src/enlarger_engine.cpp -ljpeg -o dist_win/bin/digifilmlab-engine.exe
+          ${{ matrix.cxx }} -std=c++17 -O2 -mwindows packaging/win_launcher.cpp -o dist_win/digiFilmLab.exe
+
+          # Bundle required runtime DLLs alongside binaries
+          for bin in dist_win/bin/digifilmlab-engine.exe dist_win/digiFilmLab.exe; do
+            ldd "$bin" | awk '/\/(ucrt64|mingw32|clangarm64)\// {print $3}' | xargs -r -I{} cp -n {} dist_win/bin/
+          done
+          cp -n dist_win/bin/*.dll dist_win/ 2>/dev/null || true
+
+          cp digifilmlab.py README.md SCENARIO_RANKINGS.md packaging/digifilmlab.ico dist_win/
+          cp -r profiles dist_win/
+
+          OUT="digiFilmLab-${{ steps.ver.outputs.version }}-windows-${{ matrix.arch }}-setup.exe"
+          makensis -DOUT_FILE="$OUT" packaging/installer.nsi
+          ls -lh "$OUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.arch }}
+          path: digiFilmLab-*.exe
+
+  macos-dmg:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-14
+          - arch: amd64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine version
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "version=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${{ github.event.inputs.tag || 'v1.0.0' }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies via Homebrew
+        run: brew install libjpeg-turbo libomp
+
+      - name: Build macOS .app bundle & .dmg (${{ matrix.arch }})
+        run: |
+          OMP_PREFIX="$(brew --prefix libomp)"
+          JPG_PREFIX="$(brew --prefix libjpeg-turbo)"
+          mkdir -p "dmg_stage/digiFilmLab.app/Contents/MacOS" \
+                   "dmg_stage/digiFilmLab.app/Contents/Resources/bin" \
+                   "dmg_stage/digiFilmLab.app/Contents/Resources/lib"
+
+          clang++ -std=c++17 -O3 -Xpreprocessor -fopenmp \
+            -I"$OMP_PREFIX/include" -I"$JPG_PREFIX/include" \
+            src/enlarger_engine.cpp \
+            -L"$OMP_PREFIX/lib" -L"$JPG_PREFIX/lib" -lomp -ljpeg \
+            -o "dmg_stage/digiFilmLab.app/Contents/Resources/bin/digifilmlab-engine"
+
+          # Bundle dylibs and rewrite install names for portability
+          cp "$OMP_PREFIX/lib/libomp.dylib" "dmg_stage/digiFilmLab.app/Contents/Resources/lib/"
+          cp "$JPG_PREFIX/lib/libjpeg.8.dylib" "dmg_stage/digiFilmLab.app/Contents/Resources/lib/"
+          chmod u+w dmg_stage/digiFilmLab.app/Contents/Resources/lib/*.dylib
+          BIN="dmg_stage/digiFilmLab.app/Contents/Resources/bin/digifilmlab-engine"
+          install_name_tool -change "$(otool -L "$BIN" | awk '/libomp/{print $1}')" "@executable_path/../lib/libomp.dylib" "$BIN"
+          install_name_tool -change "$(otool -L "$BIN" | awk '/libjpeg/{print $1}')" "@executable_path/../lib/libjpeg.8.dylib" "$BIN"
+
+          cp digifilmlab.py README.md SCENARIO_RANKINGS.md "dmg_stage/digiFilmLab.app/Contents/Resources/"
+          cp -r profiles "dmg_stage/digiFilmLab.app/Contents/Resources/"
+
+          # Build macOS .icns icon from 512px PNG
+          mkdir -p digifilmlab.iconset
+          for sz in 16 32 64 128 256 512; do
+            sips -z $sz $sz packaging/digifilmlab.png --out "digifilmlab.iconset/icon_${sz}x${sz}.png" >/dev/null
+          done
+          iconutil -c icns digifilmlab.iconset -o "dmg_stage/digiFilmLab.app/Contents/Resources/digifilmlab.icns"
+
+          cat > "dmg_stage/digiFilmLab.app/Contents/MacOS/digiFilmLab" << 'EOF'
+          #!/bin/sh
+          DIR="$(cd "$(dirname "$0")/../Resources" && pwd)"
+          export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+          exec python3 "$DIR/digifilmlab.py" "$@"
+          EOF
+          chmod +x "dmg_stage/digiFilmLab.app/Contents/MacOS/digiFilmLab"
+
+          cat > "dmg_stage/digiFilmLab.app/Contents/Info.plist" << 'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>digiFilmLab</string>
+            <key>CFBundleIdentifier</key><string>com.gg582.digifilmlab</string>
+            <key>CFBundleVersion</key><string>1.0.0</string>
+            <key>CFBundleExecutable</key><string>digiFilmLab</string>
+            <key>CFBundleIconFile</key><string>digifilmlab</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+          </dict>
+          </plist>
+          EOF
+
+          ln -s /Applications dmg_stage/Applications
+          OUT="digiFilmLab-${{ steps.ver.outputs.version }}-macos-${{ matrix.arch }}.dmg"
+          hdiutil create -volname "digiFilmLab" -srcfolder dmg_stage -ov -format UDZO "$OUT"
+          ls -lh "$OUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: digiFilmLab-*.dmg
+
+  release:
+    needs: [linux-appimage, windows-exe, macos-dmg]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Determine version
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "version=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${{ github.event.inputs.tag || 'v1.0.0' }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: release_assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        run: |
+          cd release_assets
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.version }}
+          name: digiFilmLab ${{ steps.ver.outputs.version }}
+          body: |
+            ## digiFilmLab ${{ steps.ver.outputs.version }}
+
+            Cross-platform physical optical enlarger, photo paper emulsion & darkroom ambient simulator.
+
+            ### Downloads
+            - **Linux AppImage**: `amd64`, `arm64`, `i386`
+            - **Windows Installer (`.exe`)**: `amd64`, `arm64`, `i386`
+            - **macOS Disk Image (`.dmg`)**: `arm64` (Apple Silicon), `amd64` (Intel) *(macOS dropped 32-bit i386 support in 10.15)*
+          files: release_assets/*
