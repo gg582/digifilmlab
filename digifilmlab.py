@@ -43,17 +43,17 @@ LENS_MODELS = [
 APERTURES = [2.8, 4.0, 5.6, 8.0, 11.0]
 
 PAPER_PRESETS = {
-    "Crystal Archive Glossy": {
-        "scatter": 0.18, "scatter_radius": 0.90, "wavelength_sep": 1.00,
-        "chroma_smooth": 0.35, "print_density": 0.25, "dmax": 2.25,
+    "Crystal Archive Glossy (Pro)": {
+        "scatter": 0.10, "scatter_radius": 0.55, "wavelength_sep": 1.00,
+        "chroma_smooth": 0.22, "print_density": 0.18, "dmax": 2.28,
     },
-    "Endura Silk / Lustre": {
-        "scatter": 0.26, "scatter_radius": 1.15, "wavelength_sep": 1.15,
-        "chroma_smooth": 0.42, "print_density": 0.35, "dmax": 2.12,
+    "Endura Silk / Lustre (Pro)": {
+        "scatter": 0.14, "scatter_radius": 0.70, "wavelength_sep": 1.10,
+        "chroma_smooth": 0.28, "print_density": 0.24, "dmax": 2.18,
     },
-    "Baryta Fiber Matte": {
-        "scatter": 0.34, "scatter_radius": 1.45, "wavelength_sep": 1.35,
-        "chroma_smooth": 0.48, "print_density": 0.45, "dmax": 2.00,
+    "Baryta Fiber Matte (Fine-Art)": {
+        "scatter": 0.20, "scatter_radius": 0.90, "wavelength_sep": 1.25,
+        "chroma_smooth": 0.32, "print_density": 0.30, "dmax": 2.08,
     },
 }
 
@@ -158,12 +158,12 @@ class DigiFilmLabWindow(Gtk.Window):
         # Paper subsurface & wavelength physics
         ctrl.pack_start(self._section_label("Paper Scattering &amp; Wavelength Physics"), False, False, 4)
 
-        self.sld_scatter = self._add_slider(ctrl, "Paper Subsurface Scatter", 0.0, 0.60, 0.01, 0.18)
-        self.sld_radius = self._add_slider(ctrl, "Scatter Length Scale", 0.20, 2.50, 0.05, 0.90)
+        self.sld_scatter = self._add_slider(ctrl, "Paper Subsurface Scatter", 0.0, 0.60, 0.01, 0.10)
+        self.sld_radius = self._add_slider(ctrl, "Scatter Length Scale", 0.20, 2.50, 0.05, 0.55)
         self.sld_wlen = self._add_slider(ctrl, "Wavelength Separation (R/G/B)", 0.0, 2.00, 0.05, 1.00)
-        self.sld_chroma = self._add_slider(ctrl, "Scanner Chroma Neutralize", 0.0, 1.00, 0.02, 0.35)
-        self.sld_density = self._add_slider(ctrl, "Reflective Print Density", 0.0, 1.00, 0.02, 0.25)
-        self.sld_dmax = self._add_slider(ctrl, "Paper D-max", 1.90, 2.40, 0.01, 2.25)
+        self.sld_chroma = self._add_slider(ctrl, "Scanner Chroma Neutralize", 0.0, 1.00, 0.02, 0.22)
+        self.sld_density = self._add_slider(ctrl, "Reflective Print Density", 0.0, 1.00, 0.02, 0.18)
+        self.sld_dmax = self._add_slider(ctrl, "Paper D-max", 1.90, 2.40, 0.01, 2.28)
 
         # Export actions
         ctrl.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 6)

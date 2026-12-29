@@ -35,12 +35,12 @@ struct Params {
     double print_width_mm  = 457.2;
     double f_number        = 5.6;
     int    lens_type       = LENS_APO;
-    double paper_scatter   = 0.22;
-    double scatter_radius  = 1.0;
+    double paper_scatter   = 0.10;
+    double scatter_radius  = 0.55;
     double wavelength_sep  = 1.0;
-    double chroma_smooth   = 0.35;
-    double print_density   = 0.30;
-    double dmax            = 2.20;
+    double chroma_smooth   = 0.22;
+    double print_density   = 0.18;
+    double dmax            = 2.28;
     int    preview_max_w   = 0;
     int    jpeg_quality    = 96;
 };
@@ -672,19 +672,20 @@ int main(int argc, char** argv) {
     }
 
     // 5. Stage 2 Optics: High-grade Paper Subsurface Scattering (TiO2 / Baryta Fiber Base)
+    // Calibrated for pro photographic papers (>92% direct reflection preserved, crisp micro-detail)
     if (p.paper_scatter > 0.001) {
         const double wlen_mult[3] = {
             1.0 + 0.38 * sep,
             1.0,
             std::max(0.45, 1.0 - 0.32 * sep)
         };
-        float w_short = float(p.paper_scatter * 0.65);
-        float w_broad = float(p.paper_scatter * 0.14);
+        float w_short = float(p.paper_scatter * 0.32);
+        float w_broad = float(p.paper_scatter * 0.06);
         float w_direct = std::max(0.0f, 1.0f - w_short - w_broad);
 
         for (int c = 0; c < 3; ++c) {
-            double short_px = (0.24 * p.scatter_radius * wlen_mult[c]) / px_pitch_print_mm;
-            double broad_px = (1.60 * p.scatter_radius * wlen_mult[c]) / px_pitch_print_mm;
+            double short_px = (0.12 * p.scatter_radius * wlen_mult[c]) / px_pitch_print_mm;
+            double broad_px = (0.85 * p.scatter_radius * wlen_mult[c]) / px_pitch_print_mm;
             std::vector<float> s_short, s_broad;
             separable_exp_blur(opt[c], s_short, W, H, short_px);
             separable_exp_blur(opt[c], s_broad, W, H, broad_px);
