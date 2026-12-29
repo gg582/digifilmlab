@@ -126,11 +126,29 @@ jobs:
           path: digiFilmLab-*.AppImage
 
   windows-exe:
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.targets == 'all' || inputs.targets == 'missing' }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.targets == 'all' }}
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.targets == 'missing' && '[{"arch":"arm64","runner":"windows-11-arm","msystem":"CLANGARM64","pkg_prefix":"mingw-w64-clang-aarch64","cxx":"clang++","omp_flag":"-fopenmp"}]' || '[{"arch":"amd64","runner":"windows-latest","msystem":"UCRT64","pkg_prefix":"mingw-w64-ucrt-x86_64","cxx":"g++","omp_flag":"-fopenmp"},{"arch":"i386","runner":"windows-latest","msystem":"MINGW32","pkg_prefix":"mingw-w64-i686","cxx":"g++","omp_flag":"-fopenmp"},{"arch":"arm64","runner":"windows-11-arm","msystem":"CLANGARM64","pkg_prefix":"mingw-w64-clang-aarch64","cxx":"clang++","omp_flag":"-fopenmp"}]') }}
+        include:
+          - arch: amd64
+            runner: windows-latest
+            msystem: UCRT64
+            pkg_prefix: mingw-w64-ucrt-x86_64
+            cxx: g++
+            omp_flag: -fopenmp
+          - arch: i386
+            runner: windows-latest
+            msystem: MINGW32
+            pkg_prefix: mingw-w64-i686
+            cxx: g++
+            omp_flag: -fopenmp
+          - arch: arm64
+            runner: windows-11-arm
+            msystem: CLANGARM64
+            pkg_prefix: mingw-w64-clang-aarch64
+            cxx: clang++
+            omp_flag: -fopenmp
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -198,6 +216,56 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows-${{ matrix.arch }}
+          path: digiFilmLab-*.exe
+
+  windows-arm64-only:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.targets == 'missing' }}
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine version
+        id: ver
+        shell: bash
+        run: echo "version=${{ github.event.inputs.tag || 'v1.0.0' }}" >> "$GITHUB_OUTPUT"
+
+      - name: Ensure NSIS is installed
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) {
+            choco install -y nsis --no-progress
+          }
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANGARM64
+          update: false
+          install: >-
+            mingw-w64-clang-aarch64-toolchain
+            mingw-w64-clang-aarch64-libjpeg-turbo
+
+      - name: Build Windows engine & GUI launcher (arm64)
+        shell: msys2 {0}
+        run: |
+          mkdir -p dist_win/bin
+          clang++ -std=c++17 -O3 -fopenmp src/enlarger_engine.cpp -ljpeg -o dist_win/bin/digifilmlab-engine.exe
+          clang++ -std=c++17 -O2 -mwindows packaging/win_launcher.cpp -o dist_win/digiFilmLab.exe
+
+          for bin in dist_win/bin/digifilmlab-engine.exe dist_win/digiFilmLab.exe; do
+            ldd "$bin" | awk '/\/clangarm64\// {print $3}' | xargs -r -I{} cp -n {} dist_win/bin/
+          done
+          cp -n dist_win/bin/*.dll dist_win/ 2>/dev/null || true
+
+          cp digifilmlab.py README.md SCENARIO_RANKINGS.md packaging/digifilmlab.ico dist_win/
+          cp -r profiles dist_win/
+
+          OUT="digiFilmLab-${{ steps.ver.outputs.version }}-windows-arm64-setup.exe"
+          MSYS_NO_PATHCONV=1 "/c/Program Files (x86)/NSIS/makensis.exe" /NOCD /DOUT_FILE="$OUT" packaging/installer.nsi
+          ls -lh "$OUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-arm64
           path: digiFilmLab-*.exe
 
   macos-dmg:
