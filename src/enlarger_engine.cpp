@@ -61,6 +61,10 @@ struct Params {
     double humidity_pct    = 50.0;    // Relative humidity % (15..90, affects gelatin/paper swelling)
     double pressure_hpa    = 1013.25; // Atmospheric pressure hPa (affects air refractive index n_air)
     int    head_type       = 0;       // 0 = Diffuser (color darkroom std), 1 = Condenser (Callier effect)
+    // Advanced manual darkroom exposure (reference: f/5.6 @ 10.0s)
+    bool   manual_exposure = false;   // false = auto-compensate time for f-stop (0 EV)
+    double exposure_sec    = 10.0;    // Enlarger timer duration in seconds (0.5 .. 180.0)
+    bool   reciprocity     = true;    // Schwarzschild reciprocity law failure at long exposures
     // Optional JSON lens-profile overrides (< 0 means use built-in lens defaults)
     double lpmm_center     = -1.0;
     double lpmm_mid        = -1.0;
@@ -784,6 +788,9 @@ int main(int argc, char** argv) {
         else if (a == "--humidity") p.humidity_pct = std::clamp(std::stod(next()), 10.0, 95.0);
         else if (a == "--pressure") p.pressure_hpa = std::clamp(std::stod(next()), 700.0, 1080.0);
         else if (a == "--head") p.head_type = (next() == "condenser") ? 1 : 0;
+        else if (a == "--manual-exposure") p.manual_exposure = (next() != "0");
+        else if (a == "--exposure-sec") p.exposure_sec = std::clamp(std::stod(next()), 0.5, 180.0);
+        else if (a == "--reciprocity") p.reciprocity = (next() != "0");
         else if (a == "--preview-w") p.preview_max_w = std::stoi(next());
         else if (a == "--quality") p.jpeg_quality = std::clamp(std::stoi(next()), 50, 100);
     }
@@ -1041,18 +1048,38 @@ int main(int argc, char** argv) {
         }
     }
 
-    // 6. Stage 3: Darkroom Thermal Emulsion Sensitometry & Enlarger Head Callier Effect
+    // 6. Stage 3: Darkroom Thermal Emulsion Sensitometry, Callier Effect & Manual Exposure / Reciprocity
     // Pure darkroom physics (NO outdoor sunlight tint!):
-    //   - Temperature around 20C modulates silver-halide emulsion gamma, D-max, and subtle layer kinetics
-    //   - Condenser head (Q > 1) increases micro-contrast slightly vs Diffuser head (Q < 1)
+    //   - Reference standard exposure: f/5.6 for 10.0s -> relative irradiance I_rel = (5.6 / f)^2
+    //   - Schwarzschild reciprocity failure: effective exposure E_eff = I_rel * (t / 10)^p_c
     double dT = p.temp_c - 20.0;
     double callier_gamma = (p.head_type == 1) ? 1.04 : 0.985;
-    float eff_gamma = float(p.paper_gamma * callier_gamma * (1.0 + 0.0035 * dT));
+    double rec_gamma_boost = 1.0;
+    double exp_mult[3] = {1.0, 1.0, 1.0};
+
+    if (p.manual_exposure) {
+        double i_rel = std::pow(5.6 / std::max(1.4, p.f_number), 2.0);
+        double t_ratio = p.exposure_sec / 10.0;
+        if (p.reciprocity) {
+            // Subtle per-layer Schwarzschild exponents (Red/Cyan layer falls off slightly faster > 15s)
+            const double p_exp[3] = { 0.935, 0.950, 0.945 };
+            for (int c = 0; c < 3; ++c) {
+                exp_mult[c] = i_rel * std::pow(t_ratio, p_exp[c]);
+            }
+            if (p.exposure_sec > 15.0) {
+                rec_gamma_boost = 1.0 + 0.025 * std::log2(p.exposure_sec / 15.0);
+            }
+        } else {
+            for (int c = 0; c < 3; ++c) exp_mult[c] = i_rel * t_ratio;
+        }
+    }
+
+    float eff_gamma = float(p.paper_gamma * callier_gamma * rec_gamma_boost * (1.0 + 0.0035 * dT));
     double dmax_eff = std::clamp(p.dmax + 0.004 * dT, 1.80, 2.45);
     float total_rgb[3] = {
-        float(p.paper_rgb[0] * (1.0 + 0.0008 * dT)),
-        float(p.paper_rgb[1]),
-        float(p.paper_rgb[2] * (1.0 - 0.0005 * dT))
+        float(p.paper_rgb[0] * (1.0 + 0.0008 * dT) * exp_mult[0]),
+        float(p.paper_rgb[1] * exp_mult[1]),
+        float(p.paper_rgb[2] * (1.0 - 0.0005 * dT) * exp_mult[2])
     };
     float sh = float(p.paper_shoulder);
     float toe = float(p.paper_toe);

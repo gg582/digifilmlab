@@ -55,7 +55,7 @@ PRINT_SIZES = [
     ("20R (508 x 610 mm)", 610.0),
 ]
 
-APERTURES = [2.8, 4.0, 5.6, 8.0, 11.0]
+APERTURES = [2.8, 4.0, 5.6, 8.0, 11.0, 16.0]
 
 
 def load_profiles(category: str):
@@ -212,10 +212,39 @@ class DigiFilmLabWindow(Gtk.Window):
         self.cmb_film = self._add_combo(ctrl, "Source Film Format", [x[0] for x in FILM_FORMATS], 0)
         self.cmb_print = self._add_combo(ctrl, "Print Size", [x[0] for x in PRINT_SIZES], 3)
         self.cmb_fstop = self._add_combo(ctrl, "Aperture", [f"f/{f:.1f}" for f in APERTURES], 2)
+        self.cmb_fstop.connect("changed", self._on_exposure_ctrl_changed)
 
         self.chk_glass_tint = Gtk.CheckButton(label="Glass & Coating Spectral Tint (Beer-Lambert)")
         self.chk_glass_tint.set_active(True)
         ctrl.pack_start(self.chk_glass_tint, False, False, 1)
+
+        # --- Advanced Manual Darkroom Exposure (Aperture & Timer) ---
+        exp_expander = Gtk.Expander(label="Advanced: Manual Exposure & Timer")
+        exp_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        exp_box.set_border_width(6)
+        exp_expander.add(exp_box)
+
+        self.chk_manual_exp = Gtk.CheckButton(label="Manual Exposure Mode (Override Auto-Time)")
+        self.chk_manual_exp.set_active(False)
+        self.chk_manual_exp.connect("toggled", self._on_exposure_ctrl_changed)
+        exp_box.pack_start(self.chk_manual_exp, False, False, 0)
+
+        self.sld_exp_sec = self._add_slider(exp_box, "Exposure Time (sec, Ref f/5.6 = 10.0s)", 1.0, 120.0, 0.5, 10.0)
+        self.sld_exp_sec.connect("value-changed", self._on_exposure_ctrl_changed)
+
+        self.lbl_exp_info = Gtk.Label(label="Std time at f/5.6: 10.0s  |  Delta: +0.00 EV")
+        self.lbl_exp_info.set_xalign(0.0)
+        exp_box.pack_start(self.lbl_exp_info, False, False, 0)
+
+        btn_sync_std = Gtk.Button(label="Match Standard Time for Current Aperture")
+        btn_sync_std.connect("clicked", self._on_sync_std_time)
+        exp_box.pack_start(btn_sync_std, False, False, 0)
+
+        self.chk_reciprocity = Gtk.CheckButton(label="Schwarzschild Reciprocity Failure (>15s)")
+        self.chk_reciprocity.set_active(True)
+        exp_box.pack_start(self.chk_reciprocity, False, False, 0)
+
+        ctrl.pack_start(exp_expander, False, False, 2)
 
         ctrl.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 3)
 
@@ -380,7 +409,29 @@ class DigiFilmLabWindow(Gtk.Window):
             self._apply_paper_dict(m["paper_overrides"])
         if "head" in m:
             self.cmb_head.set_active(1 if m["head"] == "condenser" else 0)
+        if "manual_exposure" in m:
+            self.chk_manual_exp.set_active(bool(m["manual_exposure"]))
+        if "exposure_sec" in m:
+            self.sld_exp_sec.set_value(float(m["exposure_sec"]))
+        if "reciprocity" in m:
+            self.chk_reciprocity.set_active(bool(m["reciprocity"]))
+        self._on_exposure_ctrl_changed()
         self.status_bar.set_text(f"Applied metaprofile: {m.get('name', 'Custom')}")
+
+    def _on_exposure_ctrl_changed(self, *_args):
+        import math
+        fstop = APERTURES[self.cmb_fstop.get_active()]
+        std_sec = 10.0 * ((fstop / 5.6) ** 2)
+        cur_sec = self.sld_exp_sec.get_value()
+        delta_ev = math.log2(max(0.01, cur_sec / std_sec))
+        mode = "Manual" if self.chk_manual_exp.get_active() else "Auto (0 EV)"
+        self.lbl_exp_info.set_text(f"Std @ f/{fstop:.1f}: {std_sec:.1f}s | {mode} ({delta_ev:+.2f} EV)")
+
+    def _on_sync_std_time(self, _btn):
+        fstop = APERTURES[self.cmb_fstop.get_active()]
+        std_sec = min(120.0, max(1.0, 10.0 * ((fstop / 5.6) ** 2)))
+        self.sld_exp_sec.set_value(std_sec)
+        self._on_exposure_ctrl_changed()
 
     def _on_meta_changed(self, combo):
         idx = combo.get_active() - 1
@@ -455,6 +506,9 @@ class DigiFilmLabWindow(Gtk.Window):
             "temp_c": round(self.sld_temp.get_value(), 1),
             "humidity_pct": round(self.sld_rh.get_value(), 1),
             "pressure_hpa": round(self.sld_press.get_value(), 2),
+            "manual_exposure": self.chk_manual_exp.get_active(),
+            "exposure_sec": round(self.sld_exp_sec.get_value(), 1),
+            "reciprocity": self.chk_reciprocity.get_active(),
             "paper_overrides": {
                 "scatter": round(self.sld_scatter.get_value(), 4),
                 "scatter_radius": round(self.sld_radius.get_value(), 4),
@@ -602,6 +656,9 @@ class DigiFilmLabWindow(Gtk.Window):
             "--humidity", f"{self.sld_rh.get_value():.2f}",
             "--pressure", f"{self.sld_press.get_value():.2f}",
             "--head", "condenser" if self.cmb_head.get_active() == 1 else "diffuser",
+            "--manual-exposure", "1" if self.chk_manual_exp.get_active() else "0",
+            "--exposure-sec", f"{self.sld_exp_sec.get_value():.2f}",
+            "--reciprocity", "1" if self.chk_reciprocity.get_active() else "0",
             "--preview-w", str(preview_w),
             "--quality", "96",
         ]
