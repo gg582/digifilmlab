@@ -1,0 +1,17 @@
+{
+  "name": "Fuji Crystal Archive DPII Pearl (RA-4)",
+  "scatter": 0.12,
+  "scatter_radius": 0.62,
+  "wavelength_sep": 1.05,
+  "chroma_smooth": 0.24,
+  "print_density": 0.2,
+  "dmax": 2.24,
+  "paper_gamma": 1.01,
+  "paper_shoulder": 0.08,
+  "paper_toe": 0.001,
+  "paper_rgb": [
+    0.998,
+    1.0,
+    1.004
+  ]
+}

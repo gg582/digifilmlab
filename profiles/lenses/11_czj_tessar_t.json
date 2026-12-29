@@ -7,11 +7,14 @@
     34.0,
     26.0
   ],
-  "glare": 0.0008,
+  "glare": 0.0024,
   "coating_rgb": [
     1.002,
     1.0,
     0.998
   ],
-  "glass_tint": true
+  "glass_tint": true,
+  "coating_type": "Carl Zeiss Jena T-Coating (Single-Layer)",
+  "coating_layers": 1,
+  "coating_sheen": "Classic Zeiss blue-violet"
 }

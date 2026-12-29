@@ -21,16 +21,22 @@ Physical optical enlarger and high-grade photographic paper subsurface scatterin
 - **Chroma-only scanner neutralization**: Neutralizes minilab scanner RGB chroma grain without blurring luminance detail.
 - **Reflective print density (`D-max`)**: Smooth neutral paper highlight shoulder and reflective optical density floor.
 
-## JSON Profiles (Independent Paper & Lens Storage)
+## JSON Profiles & Metaprofiles
 
-Paper stocks and enlarger lenses are stored as standalone JSON files rather than hardcoded presets:
-- Built-in profiles: `profiles/papers/*.json` and `profiles/lenses/*.json`
-- User custom profiles (auto-loaded at startup):
-  - **Linux**: `~/.config/digifilmlab/profiles/{papers,lenses}/`
-  - **macOS**: `~/Library/Application Support/digifilmlab/profiles/{papers,lenses}/`
-  - **Windows**: `%APPDATA%\digifilmlab\profiles\{papers,lenses}\`
+`digiFilmLab` takes real film scans as input and simulates only the optical enlarger, photo paper emulsion, and viewing/seasonal lighting stages (no film simulation):
+- **Lenses & Coatings**: `profiles/lenses/*.json` (13 prescriptions with official GOST/MTF curves, researched coating specs, glare, and SCHOTT/LZOS Beer-Lambert transmittance)
+- **Paper Emulsions & Stocks**: `profiles/papers/*.json` (5 pro photo papers with H-D sensitometry, spectral sensitivity, subsurface scatter, and D-max)
+- **Regional Climates & Seasons (Darkroom Ambient Physics)**: `profiles/climates/*.json` (9 darkroom T/RH/P profiles driving Ciddor air refractive index `n_air`, gelatin/paper humidity swelling, and thermal emulsion kinetics; Condenser vs Diffuser Callier head)
+- **Metaprofiles**: `profiles/metaprofiles/*.json` (9 built-in scenario-optimal #1 combinations excluding Modern APO; editable and saveable from the GUI)
 
-Use **Load / Save Lens JSON** and **Load / Save Paper JSON** directly from the GUI to create and share custom optical profiles.
+See [SCENARIO_RANKINGS.md](SCENARIO_RANKINGS.md) for the full climate, seasonal, and C-41 orange-mask rankings.
+
+User custom profiles are auto-loaded at startup from:
+- **Linux**: `~/.config/digifilmlab/profiles/{lenses,papers,climates,metaprofiles}/`
+- **macOS**: `~/Library/Application Support/digifilmlab/profiles/...`
+- **Windows**: `%APPDATA%\digifilmlab\profiles\...`
+
+*(Linux-only optional integration: if `~/.local/bin/set-dual-wallpaper` is present, a one-click **Render & Apply as Dual Wallpaper (Linux)** button is automatically enabled.)*
 
 ## Build & Run
 

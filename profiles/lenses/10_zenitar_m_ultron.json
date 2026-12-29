@@ -7,11 +7,14 @@
     33.0,
     24.0
   ],
-  "glare": 0.0025,
+  "glare": 0.0032,
   "coating_rgb": [
     1.0,
     1.0,
     1.0
   ],
-  "glass_tint": true
+  "glass_tint": true,
+  "coating_type": "Soviet Multi-Coating (KMZ MC)",
+  "coating_layers": 3,
+  "coating_sheen": "Strong green-cyan / magenta"
 }

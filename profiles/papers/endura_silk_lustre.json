@@ -1,9 +1,0 @@
-{
-  "name": "Endura Silk / Lustre (Pro)",
-  "scatter": 0.14,
-  "scatter_radius": 0.7,
-  "wavelength_sep": 1.1,
-  "chroma_smooth": 0.28,
-  "print_density": 0.24,
-  "dmax": 2.18
-}

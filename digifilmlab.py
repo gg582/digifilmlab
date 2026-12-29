@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-digiFilmLab — Cross-Platform Physical Optical Enlarger & Paper Print Simulator (GTK3)
+digiFilmLab — Cross-Platform Physical Optical Enlarger, Paper Emulsion & Climate Simulator (GTK3)
 """
 import json
 import os
@@ -18,14 +18,17 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, GdkPixbuf, GLib
 
 APP_DIR = Path(__file__).resolve().parent
+IS_LINUX = platform.system() == "Linux"
 ENGINE_NAME = "digifilmlab-engine.exe" if platform.system() == "Windows" else "digifilmlab-engine"
 ENGINE_BIN = APP_DIR / "bin" / ENGINE_NAME
 
-BUILTIN_PAPER_DIR = APP_DIR / "profiles" / "papers"
-BUILTIN_LENS_DIR = APP_DIR / "profiles" / "lenses"
+WALLPAPER_SCRIPT = Path.home() / ".local" / "bin" / "set-dual-wallpaper"
+DEFAULT_WALLPAPER_OUT = Path.home() / ".local" / "share" / "wallpapers" / "digifilmlab-print.jpg"
+
+BUILTIN_PROFILES = APP_DIR / "profiles"
 
 
-def get_user_config_dir() -> Path:
+def get_user_profiles_dir() -> Path:
     if platform.system() == "Windows":
         base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
     elif platform.system() == "Darwin":
@@ -35,8 +38,7 @@ def get_user_config_dir() -> Path:
     return base / "digifilmlab" / "profiles"
 
 
-USER_PAPER_DIR = get_user_config_dir() / "papers"
-USER_LENS_DIR = get_user_config_dir() / "lenses"
+USER_PROFILES = get_user_profiles_dir()
 
 FILM_FORMATS = [
     ("35mm Full Frame (36mm)", 36.0),
@@ -56,13 +58,13 @@ PRINT_SIZES = [
 APERTURES = [2.8, 4.0, 5.6, 8.0, 11.0]
 
 
-def load_json_profiles(builtin_dir: Path, user_dir: Path):
+def load_profiles(category: str):
     profiles = []
     seen = set()
-    for folder in (builtin_dir, user_dir):
-        if not folder.is_dir():
+    for root in (BUILTIN_PROFILES / category, USER_PROFILES / category):
+        if not root.is_dir():
             continue
-        for fp in sorted(folder.glob("*.json")):
+        for fp in sorted(root.glob("*.json")):
             try:
                 with fp.open("r", encoding="utf-8") as f:
                     data = json.load(f)
@@ -70,6 +72,7 @@ def load_json_profiles(builtin_dir: Path, user_dir: Path):
                 if name in seen:
                     name = f"{name} ({fp.stem})"
                 seen.add(name)
+                data["_filename"] = fp.name
                 data["_path"] = str(fp)
                 profiles.append((name, data))
             except Exception:
@@ -79,12 +82,12 @@ def load_json_profiles(builtin_dir: Path, user_dir: Path):
 
 class DigiFilmLabWindow(Gtk.Window):
     def __init__(self, initial_file=None):
-        super().__init__(title="digiFilmLab — Optical Enlarger & Paper Print Simulator")
-        self.set_default_size(1240, 820)
+        super().__init__(title="digiFilmLab — Optical Enlarger, Paper Emulsion & Climate Simulator")
+        self.set_default_size(1280, 860)
         self.set_border_width(8)
 
-        USER_PAPER_DIR.mkdir(parents=True, exist_ok=True)
-        USER_LENS_DIR.mkdir(parents=True, exist_ok=True)
+        for cat in ("lenses", "papers", "climates", "metaprofiles"):
+            (USER_PROFILES / cat).mkdir(parents=True, exist_ok=True)
 
         self.tmp_dir = tempfile.mkdtemp(prefix="digifilmlab_")
         self.source_path = None
@@ -96,13 +99,14 @@ class DigiFilmLabWindow(Gtk.Window):
         self.pixbuf_orig = None
         self.pixbuf_proc = None
 
-        self.paper_profiles = load_json_profiles(BUILTIN_PAPER_DIR, USER_PAPER_DIR)
-        self.lens_profiles = load_json_profiles(BUILTIN_LENS_DIR, USER_LENS_DIR)
-        self.active_lens_profile = self.lens_profiles[0][1] if self.lens_profiles else {
-            "name": "Modern APO 50mm f/2.8", "lens_code": "apo",
-            "default_fstop": 5.6, "gost_lpmm": [80.0, 76.0, 72.0],
-            "glare": 0.0, "coating_rgb": [1.0, 1.0, 1.0], "glass_tint": False,
-        }
+        self.lens_profiles = load_profiles("lenses")
+        self.paper_profiles = load_profiles("papers")
+        self.climate_profiles = load_profiles("climates")
+        self.metaprofiles = load_profiles("metaprofiles")
+
+        self.active_lens = dict(self.lens_profiles[0][1]) if self.lens_profiles else {"lens_code": "apo"}
+        self.active_paper = dict(self.paper_profiles[0][1]) if self.paper_profiles else {}
+        self.active_climate = dict(self.climate_profiles[0][1]) if self.climate_profiles else {}
 
         self._build_ui()
         self.connect("destroy", self._on_destroy)
@@ -114,7 +118,6 @@ class DigiFilmLabWindow(Gtk.Window):
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.add(root)
 
-        # Top toolbar
         toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         root.pack_start(toolbar, False, False, 0)
 
@@ -139,7 +142,6 @@ class DigiFilmLabWindow(Gtk.Window):
         self.btn_preview.connect("clicked", lambda *_: self.render_preview())
         toolbar.pack_end(self.btn_preview, False, False, 0)
 
-        # Main split area
         main_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         root.pack_start(main_box, True, True, 0)
 
@@ -153,73 +155,120 @@ class DigiFilmLabWindow(Gtk.Window):
         self.image_widget = Gtk.Image()
         self.scroll.add(self.image_widget)
 
-        # Right: Controls panel
         ctrl_scroll = Gtk.ScrolledWindow()
         ctrl_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        ctrl_scroll.set_size_request(380, -1)
+        ctrl_scroll.set_size_request(410, -1)
         main_box.pack_end(ctrl_scroll, False, False, 0)
 
-        ctrl = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
+        ctrl = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         ctrl.set_border_width(8)
         ctrl_scroll.add(ctrl)
 
-        # --- Enlarger Lens Profile (JSON) ---
-        ctrl.pack_start(self._section_label("Enlarger Lens Profile (JSON)"), False, False, 0)
+        # --- Metaprofile ---
+        ctrl.pack_start(self._section_label("Metaprofile (Scenario Preset Bundle)"), False, False, 0)
+        self.cmb_meta = Gtk.ComboBoxText()
+        self.cmb_meta.append_text("-- Select Optimal Scenario Metaprofile --")
+        for name, _ in self.metaprofiles:
+            self.cmb_meta.append_text(name)
+        self.cmb_meta.set_active(0)
+        self.cmb_meta.connect("changed", self._on_meta_changed)
+        ctrl.pack_start(self.cmb_meta, False, False, 0)
+
+        meta_io = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        b_lm = Gtk.Button(label="Load Metaprofile...")
+        b_lm.connect("clicked", self._on_load_meta)
+        b_sm = Gtk.Button(label="Save Metaprofile...")
+        b_sm.connect("clicked", self._on_save_meta)
+        meta_io.pack_start(b_lm, True, True, 0)
+        meta_io.pack_start(b_sm, True, True, 0)
+        ctrl.pack_start(meta_io, False, False, 0)
+
+        ctrl.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 3)
+
+        # --- Enlarger Lens Profile ---
+        ctrl.pack_start(self._section_label("Enlarger Lens &amp; Coating Profile (JSON)"), False, False, 0)
         self.cmb_lens = Gtk.ComboBoxText()
         for name, _ in self.lens_profiles:
             self.cmb_lens.append_text(name)
         if self.lens_profiles:
             self.cmb_lens.set_active(0)
-        self.cmb_lens.connect("changed", self._on_lens_profile_changed)
+        self.cmb_lens.connect("changed", self._on_lens_changed)
         ctrl.pack_start(self.cmb_lens, False, False, 0)
 
+        self.lbl_coating = Gtk.Label(label="")
+        self.lbl_coating.set_xalign(0.0)
+        self.lbl_coating.set_ellipsize(3)
+        ctrl.pack_start(self.lbl_coating, False, False, 0)
+
         lens_io = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        btn_load_lens = Gtk.Button(label="Load Lens JSON...")
-        btn_load_lens.connect("clicked", self._on_load_lens_json)
-        btn_save_lens = Gtk.Button(label="Save Lens JSON...")
-        btn_save_lens.connect("clicked", self._on_save_lens_json)
-        lens_io.pack_start(btn_load_lens, True, True, 0)
-        lens_io.pack_start(btn_save_lens, True, True, 0)
+        b_ll = Gtk.Button(label="Load Lens JSON...")
+        b_ll.connect("clicked", self._on_load_lens)
+        b_sl = Gtk.Button(label="Save Lens JSON...")
+        b_sl.connect("clicked", self._on_save_lens)
+        lens_io.pack_start(b_ll, True, True, 0)
+        lens_io.pack_start(b_sl, True, True, 0)
         ctrl.pack_start(lens_io, False, False, 0)
 
-        self.cmb_film = self._add_combo(ctrl, "Film Format", [x[0] for x in FILM_FORMATS], 0)
+        self.cmb_film = self._add_combo(ctrl, "Source Film Format", [x[0] for x in FILM_FORMATS], 0)
         self.cmb_print = self._add_combo(ctrl, "Print Size", [x[0] for x in PRINT_SIZES], 3)
         self.cmb_fstop = self._add_combo(ctrl, "Aperture", [f"f/{f:.1f}" for f in APERTURES], 2)
 
         self.chk_glass_tint = Gtk.CheckButton(label="Glass & Coating Spectral Tint (Beer-Lambert)")
-        self.chk_glass_tint.set_active(bool(self.active_lens_profile.get("glass_tint", True)))
-        ctrl.pack_start(self.chk_glass_tint, False, False, 2)
+        self.chk_glass_tint.set_active(True)
+        ctrl.pack_start(self.chk_glass_tint, False, False, 1)
 
-        ctrl.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 4)
+        ctrl.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 3)
 
-        # --- Paper Stock Profile (JSON) ---
-        ctrl.pack_start(self._section_label("Paper Stock Profile (JSON)"), False, False, 0)
+        # --- Regional Climate & Darkroom Ambient Physics (T, RH, P, Head) ---
+        ctrl.pack_start(self._section_label("Darkroom Ambient Physics (T / RH / Pressure)"), False, False, 0)
+        self.cmb_climate = Gtk.ComboBoxText()
+        for name, _ in self.climate_profiles:
+            self.cmb_climate.append_text(name)
+        if self.climate_profiles:
+            self.cmb_climate.set_active(0)
+        self.cmb_climate.connect("changed", self._on_climate_changed)
+        ctrl.pack_start(self.cmb_climate, False, False, 0)
+
+        self.cmb_head = self._add_combo(ctrl, "Enlarger Light Head", [
+            "Diffuser Head (Color Darkroom Std)",
+            "Condenser Head (Callier High Micro-Contrast)",
+        ], 0)
+        self.sld_temp = self._add_slider(ctrl, "Darkroom Temperature (C)", 10.0, 35.0, 0.5, 20.0)
+        self.sld_rh = self._add_slider(ctrl, "Relative Humidity (% RH)", 15.0, 90.0, 1.0, 50.0)
+        self.sld_press = self._add_slider(ctrl, "Barometric Pressure (hPa)", 750.0, 1050.0, 1.0, 1013.25)
+
+        ctrl.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 3)
+
+        # --- Paper Emulsion Profile ---
+        ctrl.pack_start(self._section_label("Paper Emulsion &amp; Stock Profile (JSON)"), False, False, 0)
         self.cmb_paper = Gtk.ComboBoxText()
         for name, _ in self.paper_profiles:
             self.cmb_paper.append_text(name)
         if self.paper_profiles:
             self.cmb_paper.set_active(0)
-        self.cmb_paper.connect("changed", self._on_paper_profile_changed)
+        self.cmb_paper.connect("changed", self._on_paper_changed)
         ctrl.pack_start(self.cmb_paper, False, False, 0)
 
         paper_io = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        btn_load_paper = Gtk.Button(label="Load Paper JSON...")
-        btn_load_paper.connect("clicked", self._on_load_paper_json)
-        btn_save_paper = Gtk.Button(label="Save Paper JSON...")
-        btn_save_paper.connect("clicked", self._on_save_paper_json)
-        paper_io.pack_start(btn_load_paper, True, True, 0)
-        paper_io.pack_start(btn_save_paper, True, True, 0)
+        b_lp = Gtk.Button(label="Load Paper JSON...")
+        b_lp.connect("clicked", self._on_load_paper)
+        b_sp = Gtk.Button(label="Save Paper JSON...")
+        b_sp.connect("clicked", self._on_save_paper)
+        paper_io.pack_start(b_lp, True, True, 0)
+        paper_io.pack_start(b_sp, True, True, 0)
         ctrl.pack_start(paper_io, False, False, 0)
 
-        # Paper physics sliders
-        ctrl.pack_start(self._section_label("Paper Scattering &amp; Wavelength Physics"), False, False, 4)
         self.sld_scatter = self._add_slider(ctrl, "Paper Subsurface Scatter", 0.0, 0.60, 0.01, 0.10)
         self.sld_radius = self._add_slider(ctrl, "Scatter Length Scale", 0.20, 2.50, 0.05, 0.55)
         self.sld_wlen = self._add_slider(ctrl, "Wavelength Separation (R/G/B)", 0.0, 2.00, 0.05, 1.00)
         self.sld_chroma = self._add_slider(ctrl, "Scanner Chroma Neutralize", 0.0, 1.00, 0.02, 0.22)
         self.sld_density = self._add_slider(ctrl, "Reflective Print Density", 0.0, 1.00, 0.02, 0.18)
         self.sld_dmax = self._add_slider(ctrl, "Paper D-max", 1.90, 2.40, 0.01, 2.28)
+        self.sld_pgamma = self._add_slider(ctrl, "Paper Emulsion Gamma", 0.80, 1.25, 0.01, 1.02)
+        self.sld_pshoulder = self._add_slider(ctrl, "Paper Highlight Shoulder", 0.00, 0.30, 0.01, 0.06)
 
+        if self.lens_profiles:
+            self._apply_lens_dict(self.lens_profiles[0][1])
         if self.paper_profiles:
             self._apply_paper_dict(self.paper_profiles[0][1])
 
@@ -228,6 +277,13 @@ class DigiFilmLabWindow(Gtk.Window):
         self.btn_save = Gtk.Button(label="Render & Save Full-Res Print...")
         self.btn_save.connect("clicked", self._on_save_clicked)
         ctrl.pack_start(self.btn_save, False, False, 0)
+
+        # Linux-only optional feature
+        self.btn_wall = None
+        if IS_LINUX and WALLPAPER_SCRIPT.is_file():
+            self.btn_wall = Gtk.Button(label="Render & Apply as Dual Wallpaper (Linux)")
+            self.btn_wall.connect("clicked", self._on_apply_wallpaper_clicked)
+            ctrl.pack_start(self.btn_wall, False, False, 0)
 
         self.status_bar = Gtk.Label(label="Ready")
         self.status_bar.set_xalign(0.0)
@@ -261,7 +317,6 @@ class DigiFilmLabWindow(Gtk.Window):
         hdr.pack_start(lbl, True, True, 0)
         hdr.pack_end(val_lbl, False, False, 0)
         box.pack_start(hdr, False, False, 0)
-
         adj = Gtk.Adjustment(value=val, lower=lo, upper=hi, step_increment=step, page_increment=step * 5)
         scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=adj)
         scale.set_draw_value(False)
@@ -270,32 +325,82 @@ class DigiFilmLabWindow(Gtk.Window):
         parent.pack_start(box, False, False, 0)
         return scale
 
+    def _apply_lens_dict(self, d):
+        self.active_lens = dict(d)
+        fstop = float(d.get("default_fstop", 5.6))
+        if fstop in APERTURES:
+            self.cmb_fstop.set_active(APERTURES.index(fstop))
+        self.chk_glass_tint.set_active(bool(d.get("glass_tint", True)))
+        ctype = d.get("coating_type", "Standard")
+        layers = d.get("coating_layers", "-")
+        self.lbl_coating.set_text(f"Coating: {ctype} ({layers}L)")
+
     def _apply_paper_dict(self, p):
+        self.active_paper = dict(p)
         self.sld_scatter.set_value(float(p.get("scatter", 0.10)))
         self.sld_radius.set_value(float(p.get("scatter_radius", 0.55)))
         self.sld_wlen.set_value(float(p.get("wavelength_sep", 1.00)))
         self.sld_chroma.set_value(float(p.get("chroma_smooth", 0.22)))
         self.sld_density.set_value(float(p.get("print_density", 0.18)))
         self.sld_dmax.set_value(float(p.get("dmax", 2.28)))
+        self.sld_pgamma.set_value(float(p.get("paper_gamma", 1.00)))
+        self.sld_pshoulder.set_value(float(p.get("paper_shoulder", 0.06)))
 
-    def _apply_lens_dict(self, d):
-        self.active_lens_profile = dict(d)
-        fstop = float(d.get("default_fstop", 5.6))
-        if fstop in APERTURES:
-            self.cmb_fstop.set_active(APERTURES.index(fstop))
-        self.chk_glass_tint.set_active(bool(d.get("glass_tint", True)))
+    def _apply_climate_dict(self, c):
+        self.active_climate = dict(c)
+        self.sld_temp.set_value(float(c.get("temp_c", 20.0)))
+        self.sld_rh.set_value(float(c.get("humidity_pct", 50.0)))
+        self.sld_press.set_value(float(c.get("pressure_hpa", 1013.25)))
 
-    def _on_paper_profile_changed(self, combo):
-        idx = combo.get_active()
-        if 0 <= idx < len(self.paper_profiles):
-            self._apply_paper_dict(self.paper_profiles[idx][1])
+    def _select_by_filename(self, profiles, combo, filename):
+        for i, (_, d) in enumerate(profiles):
+            if d.get("_filename") == filename:
+                combo.set_active(i)
+                return True
+        return False
 
-    def _on_lens_profile_changed(self, combo):
+    def _apply_metaprofile(self, m):
+        if "lens_profile" in m:
+            self._select_by_filename(self.lens_profiles, self.cmb_lens, m["lens_profile"])
+        if "paper_profile" in m:
+            self._select_by_filename(self.paper_profiles, self.cmb_paper, m["paper_profile"])
+        if "climate_profile" in m:
+            self._select_by_filename(self.climate_profiles, self.cmb_climate, m["climate_profile"])
+        if "film_format_idx" in m:
+            self.cmb_film.set_active(int(m["film_format_idx"]))
+        if "print_size_idx" in m:
+            self.cmb_print.set_active(int(m["print_size_idx"]))
+        if "fstop" in m and float(m["fstop"]) in APERTURES:
+            self.cmb_fstop.set_active(APERTURES.index(float(m["fstop"])))
+        if "glass_tint" in m:
+            self.chk_glass_tint.set_active(bool(m["glass_tint"]))
+        if "paper_overrides" in m and isinstance(m["paper_overrides"], dict):
+            self._apply_paper_dict(m["paper_overrides"])
+        if "head" in m:
+            self.cmb_head.set_active(1 if m["head"] == "condenser" else 0)
+        self.status_bar.set_text(f"Applied metaprofile: {m.get('name', 'Custom')}")
+
+    def _on_meta_changed(self, combo):
+        idx = combo.get_active() - 1
+        if 0 <= idx < len(self.metaprofiles):
+            self._apply_metaprofile(self.metaprofiles[idx][1])
+
+    def _on_lens_changed(self, combo):
         idx = combo.get_active()
         if 0 <= idx < len(self.lens_profiles):
             self._apply_lens_dict(self.lens_profiles[idx][1])
 
-    def _json_file_dialog(self, title, action, default_dir: Path, default_name=None):
+    def _on_paper_changed(self, combo):
+        idx = combo.get_active()
+        if 0 <= idx < len(self.paper_profiles):
+            self._apply_paper_dict(self.paper_profiles[idx][1])
+
+    def _on_climate_changed(self, combo):
+        idx = combo.get_active()
+        if 0 <= idx < len(self.climate_profiles):
+            self._apply_climate_dict(self.climate_profiles[idx][1])
+
+    def _json_dialog(self, title, action, default_dir: Path, default_name=None):
         dlg = Gtk.FileChooserDialog(title=title, parent=self, action=action)
         btn_ok = Gtk.STOCK_OPEN if action == Gtk.FileChooserAction.OPEN else Gtk.STOCK_SAVE
         dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, btn_ok, Gtk.ResponseType.OK)
@@ -313,24 +418,126 @@ class DigiFilmLabWindow(Gtk.Window):
         dlg.destroy()
         return path
 
-    def _on_load_paper_json(self, _btn):
-        path = self._json_file_dialog("Load Paper Profile JSON", Gtk.FileChooserAction.OPEN, USER_PAPER_DIR)
+    def _on_load_meta(self, _btn):
+        path = self._json_dialog("Load Metaprofile JSON", Gtk.FileChooserAction.OPEN, USER_PROFILES / "metaprofiles")
         if not path:
             return
         try:
             with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
             name = str(data.get("name") or Path(path).stem)
-            data["_path"] = path
+            data["_filename"] = Path(path).name
+            self.metaprofiles.append((name, data))
+            self.cmb_meta.append_text(name)
+            self.cmb_meta.set_active(len(self.metaprofiles))
+        except Exception as exc:
+            self.status_bar.set_text(f"Failed to load metaprofile: {exc}")
+
+    def _on_save_meta(self, _btn):
+        path = self._json_dialog("Save Metaprofile JSON", Gtk.FileChooserAction.SAVE, USER_PROFILES / "metaprofiles", "custom_metaprofile.json")
+        if not path:
+            return
+        if not path.endswith(".json"):
+            path += ".json"
+        name = Path(path).stem
+        data = {
+            "name": name,
+            "lens_profile": self.active_lens.get("_filename", ""),
+            "paper_profile": self.active_paper.get("_filename", ""),
+            "climate_profile": self.active_climate.get("_filename", ""),
+            "film_format_idx": self.cmb_film.get_active(),
+            "print_size_idx": self.cmb_print.get_active(),
+            "fstop": APERTURES[self.cmb_fstop.get_active()],
+            "glass_tint": self.chk_glass_tint.get_active(),
+            "head": "condenser" if self.cmb_head.get_active() == 1 else "diffuser",
+            "temp_c": round(self.sld_temp.get_value(), 1),
+            "humidity_pct": round(self.sld_rh.get_value(), 1),
+            "pressure_hpa": round(self.sld_press.get_value(), 2),
+            "paper_overrides": {
+                "scatter": round(self.sld_scatter.get_value(), 4),
+                "scatter_radius": round(self.sld_radius.get_value(), 4),
+                "wavelength_sep": round(self.sld_wlen.get_value(), 4),
+                "chroma_smooth": round(self.sld_chroma.get_value(), 4),
+                "print_density": round(self.sld_density.get_value(), 4),
+                "dmax": round(self.sld_dmax.get_value(), 4),
+                "paper_gamma": round(self.sld_pgamma.get_value(), 4),
+                "paper_shoulder": round(self.sld_pshoulder.get_value(), 4),
+                "paper_toe": self.active_paper.get("paper_toe", 0.0),
+                "paper_rgb": self.active_paper.get("paper_rgb", [1.0, 1.0, 1.0]),
+            },
+        }
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+            data["_filename"] = Path(path).name
+            self.metaprofiles.append((name, data))
+            self.cmb_meta.append_text(name)
+            self.status_bar.set_text(f"Saved metaprofile: {path}")
+        except Exception as exc:
+            self.status_bar.set_text(f"Failed to save metaprofile: {exc}")
+
+    def _on_load_lens(self, _btn):
+        path = self._json_dialog("Load Lens JSON", Gtk.FileChooserAction.OPEN, USER_PROFILES / "lenses")
+        if not path:
+            return
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            name = str(data.get("name") or Path(path).stem)
+            data["_filename"] = Path(path).name
+            self.lens_profiles.append((name, data))
+            self.cmb_lens.append_text(name)
+            self.cmb_lens.set_active(len(self.lens_profiles) - 1)
+        except Exception as exc:
+            self.status_bar.set_text(f"Failed to load lens JSON: {exc}")
+
+    def _on_save_lens(self, _btn):
+        path = self._json_dialog("Save Lens JSON", Gtk.FileChooserAction.SAVE, USER_PROFILES / "lenses", "custom_lens.json")
+        if not path:
+            return
+        if not path.endswith(".json"):
+            path += ".json"
+        name = Path(path).stem
+        cur = self.active_lens
+        data = {
+            "name": name,
+            "lens_code": cur.get("lens_code", "apo"),
+            "default_fstop": APERTURES[self.cmb_fstop.get_active()],
+            "gost_lpmm": cur.get("gost_lpmm", [50.0, 44.0, 36.0]),
+            "coating_type": cur.get("coating_type", "Custom"),
+            "coating_layers": cur.get("coating_layers", 3),
+            "glare": cur.get("glare", 0.001),
+            "coating_rgb": cur.get("coating_rgb", [1.0, 1.0, 1.0]),
+            "glass_tint": self.chk_glass_tint.get_active(),
+        }
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+            data["_filename"] = Path(path).name
+            self.lens_profiles.append((name, data))
+            self.cmb_lens.append_text(name)
+            self.cmb_lens.set_active(len(self.lens_profiles) - 1)
+            self.status_bar.set_text(f"Saved lens profile: {path}")
+        except Exception as exc:
+            self.status_bar.set_text(f"Failed to save lens JSON: {exc}")
+
+    def _on_load_paper(self, _btn):
+        path = self._json_dialog("Load Paper JSON", Gtk.FileChooserAction.OPEN, USER_PROFILES / "papers")
+        if not path:
+            return
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            name = str(data.get("name") or Path(path).stem)
+            data["_filename"] = Path(path).name
             self.paper_profiles.append((name, data))
             self.cmb_paper.append_text(name)
             self.cmb_paper.set_active(len(self.paper_profiles) - 1)
-            self.status_bar.set_text(f"Loaded paper profile: {name}")
         except Exception as exc:
             self.status_bar.set_text(f"Failed to load paper JSON: {exc}")
 
-    def _on_save_paper_json(self, _btn):
-        path = self._json_file_dialog("Save Paper Profile JSON", Gtk.FileChooserAction.SAVE, USER_PAPER_DIR, "custom_paper.json")
+    def _on_save_paper(self, _btn):
+        path = self._json_dialog("Save Paper JSON", Gtk.FileChooserAction.SAVE, USER_PROFILES / "papers", "custom_paper.json")
         if not path:
             return
         if not path.endswith(".json"):
@@ -344,10 +551,15 @@ class DigiFilmLabWindow(Gtk.Window):
             "chroma_smooth": round(self.sld_chroma.get_value(), 4),
             "print_density": round(self.sld_density.get_value(), 4),
             "dmax": round(self.sld_dmax.get_value(), 4),
+            "paper_gamma": round(self.sld_pgamma.get_value(), 4),
+            "paper_shoulder": round(self.sld_pshoulder.get_value(), 4),
+            "paper_toe": self.active_paper.get("paper_toe", 0.0),
+            "paper_rgb": self.active_paper.get("paper_rgb", [1.0, 1.0, 1.0]),
         }
         try:
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
+            data["_filename"] = Path(path).name
             self.paper_profiles.append((name, data))
             self.cmb_paper.append_text(name)
             self.cmb_paper.set_active(len(self.paper_profiles) - 1)
@@ -355,54 +567,14 @@ class DigiFilmLabWindow(Gtk.Window):
         except Exception as exc:
             self.status_bar.set_text(f"Failed to save paper JSON: {exc}")
 
-    def _on_load_lens_json(self, _btn):
-        path = self._json_file_dialog("Load Lens Profile JSON", Gtk.FileChooserAction.OPEN, USER_LENS_DIR)
-        if not path:
-            return
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            name = str(data.get("name") or Path(path).stem)
-            data["_path"] = path
-            self.lens_profiles.append((name, data))
-            self.cmb_lens.append_text(name)
-            self.cmb_lens.set_active(len(self.lens_profiles) - 1)
-            self.status_bar.set_text(f"Loaded lens profile: {name}")
-        except Exception as exc:
-            self.status_bar.set_text(f"Failed to load lens JSON: {exc}")
-
-    def _on_save_lens_json(self, _btn):
-        path = self._json_file_dialog("Save Lens Profile JSON", Gtk.FileChooserAction.SAVE, USER_LENS_DIR, "custom_lens.json")
-        if not path:
-            return
-        if not path.endswith(".json"):
-            path += ".json"
-        name = Path(path).stem
-        cur = self.active_lens_profile
-        data = {
-            "name": name,
-            "lens_code": cur.get("lens_code", "apo"),
-            "default_fstop": APERTURES[self.cmb_fstop.get_active()],
-            "gost_lpmm": cur.get("gost_lpmm", [50.0, 44.0, 36.0]),
-            "glare": cur.get("glare", 0.001),
-            "coating_rgb": cur.get("coating_rgb", [1.0, 1.0, 1.0]),
-            "glass_tint": self.chk_glass_tint.get_active(),
-        }
-        try:
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2)
-            self.lens_profiles.append((name, data))
-            self.cmb_lens.append_text(name)
-            self.cmb_lens.set_active(len(self.lens_profiles) - 1)
-            self.status_bar.set_text(f"Saved lens profile: {path}")
-        except Exception as exc:
-            self.status_bar.set_text(f"Failed to save lens JSON: {exc}")
-
     def _collect_args(self, out_path, preview_w=0):
         film_mm = FILM_FORMATS[self.cmb_film.get_active()][1]
         print_mm = PRINT_SIZES[self.cmb_print.get_active()][1]
         fstop = APERTURES[self.cmb_fstop.get_active()]
-        lp = self.active_lens_profile
+        lp = self.active_lens
+        pp = self.active_paper
+        cl = self.active_climate
+
         args = [
             str(ENGINE_BIN),
             "--in", self.prepared_jpg,
@@ -417,10 +589,20 @@ class DigiFilmLabWindow(Gtk.Window):
             "--chroma-smooth", f"{self.sld_chroma.get_value():.4f}",
             "--print-density", f"{self.sld_density.get_value():.4f}",
             "--dmax", f"{self.sld_dmax.get_value():.4f}",
+            "--paper-gamma", f"{self.sld_pgamma.get_value():.4f}",
+            "--paper-shoulder", f"{self.sld_pshoulder.get_value():.4f}",
+            "--paper-toe", str(pp.get("paper_toe", 0.0)),
             "--glass-tint", "1" if self.chk_glass_tint.get_active() else "0",
+            "--temp-c", f"{self.sld_temp.get_value():.2f}",
+            "--humidity", f"{self.sld_rh.get_value():.2f}",
+            "--pressure", f"{self.sld_press.get_value():.2f}",
+            "--head", "condenser" if self.cmb_head.get_active() == 1 else "diffuser",
             "--preview-w", str(preview_w),
             "--quality", "96",
         ]
+        prgb = pp.get("paper_rgb")
+        if isinstance(prgb, list) and len(prgb) == 3:
+            args += ["--paper-rgb", f"{prgb[0]},{prgb[1]},{prgb[2]}"]
         lpmm = lp.get("gost_lpmm")
         if isinstance(lpmm, list) and len(lpmm) == 3:
             args += ["--lpmm-center", str(lpmm[0]), "--lpmm-mid", str(lpmm[1]), "--lpmm-edge", str(lpmm[2])]
@@ -433,8 +615,9 @@ class DigiFilmLabWindow(Gtk.Window):
 
     def _set_busy(self, busy, msg):
         self.busy = busy
-        for w in (self.btn_preview, self.btn_save):
-            w.set_sensitive(not busy)
+        for w in (self.btn_preview, self.btn_save, self.btn_wall):
+            if w is not None:
+                w.set_sensitive(not busy)
         self.status_bar.set_text(msg)
 
     def load_image(self, path):
@@ -455,7 +638,7 @@ class DigiFilmLabWindow(Gtk.Window):
     def render_preview(self):
         if not self.prepared_jpg or self.busy:
             return
-        self._set_busy(True, "Simulating optical enlargement & paper subsurface scattering...")
+        self._set_busy(True, "Simulating enlarger lens, paper emulsion & viewing light...")
 
         def worker():
             try:
@@ -504,11 +687,7 @@ class DigiFilmLabWindow(Gtk.Window):
         self._refresh_display()
 
     def _on_open_clicked(self, _btn):
-        dlg = Gtk.FileChooserDialog(
-            title="Select Film Scan Image",
-            parent=self,
-            action=Gtk.FileChooserAction.OPEN,
-        )
+        dlg = Gtk.FileChooserDialog(title="Select Film Scan Image", parent=self, action=Gtk.FileChooserAction.OPEN)
         dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_OPEN, Gtk.ResponseType.OK)
         flt = Gtk.FileFilter()
         flt.set_name("Images (JPEG, PNG, TIFF)")
@@ -525,11 +704,7 @@ class DigiFilmLabWindow(Gtk.Window):
     def _on_save_clicked(self, _btn):
         if not self.prepared_jpg or self.busy:
             return
-        dlg = Gtk.FileChooserDialog(
-            title="Save Full-Resolution Optical Print",
-            parent=self,
-            action=Gtk.FileChooserAction.SAVE,
-        )
+        dlg = Gtk.FileChooserDialog(title="Save Full-Resolution Optical Print", parent=self, action=Gtk.FileChooserAction.SAVE)
         dlg.set_do_overwrite_confirmation(True)
         dlg.add_buttons(Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL, Gtk.STOCK_SAVE, Gtk.ResponseType.OK)
         base = os.path.splitext(os.path.basename(self.source_path))[0]
@@ -537,18 +712,27 @@ class DigiFilmLabWindow(Gtk.Window):
         if dlg.run() == Gtk.ResponseType.OK:
             out_path = dlg.get_filename()
             dlg.destroy()
-            self._run_full_render(out_path)
+            self._run_full_render(out_path, apply_wallpaper=False)
         else:
             dlg.destroy()
 
-    def _run_full_render(self, out_path):
+    def _on_apply_wallpaper_clicked(self, _btn):
+        if not self.prepared_jpg or self.busy:
+            return
+        DEFAULT_WALLPAPER_OUT.parent.mkdir(parents=True, exist_ok=True)
+        self._run_full_render(str(DEFAULT_WALLPAPER_OUT), apply_wallpaper=True)
+
+    def _run_full_render(self, out_path, apply_wallpaper=False):
         self._set_busy(True, "Rendering full-resolution optical print...")
 
         def worker():
             try:
                 cmd = self._collect_args(out_path, preview_w=0)
                 subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-                GLib.idle_add(self._set_busy, False, f"Saved full-res print: {out_path}")
+                if apply_wallpaper and IS_LINUX and WALLPAPER_SCRIPT.is_file():
+                    subprocess.run([str(WALLPAPER_SCRIPT), out_path], check=True)
+                msg = f"Applied to Linux dual monitors: {out_path}" if apply_wallpaper else f"Saved full-res print: {out_path}"
+                GLib.idle_add(self._set_busy, False, msg)
             except Exception as exc:
                 GLib.idle_add(self._set_busy, False, f"Render error: {exc}")
 

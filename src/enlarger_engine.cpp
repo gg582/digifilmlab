@@ -50,6 +50,16 @@ struct Params {
     double print_density   = 0.18;
     double dmax            = 2.28;
     bool   glass_tint      = true;
+    // Paper emulsion sensitometry (H-D curve & 3-layer spectral sensitivity of photo paper)
+    double paper_gamma     = 1.00;
+    double paper_shoulder  = 0.08;
+    double paper_toe       = 0.00;
+    double paper_rgb[3]    = {1.0, 1.0, 1.0};
+    // Darkroom ambient physics (temperature, relative humidity, barometric pressure, enlarger head)
+    double temp_c          = 20.0;    // Darkroom temperature in Celsius (10..35, standard 20C)
+    double humidity_pct    = 50.0;    // Relative humidity % (15..90, affects gelatin/paper swelling)
+    double pressure_hpa    = 1013.25; // Atmospheric pressure hPa (affects air refractive index n_air)
+    int    head_type       = 0;       // 0 = Diffuser (color darkroom std), 1 = Condenser (Callier effect)
     // Optional JSON lens-profile overrides (< 0 means use built-in lens defaults)
     double lpmm_center     = -1.0;
     double lpmm_mid        = -1.0;
@@ -98,8 +108,8 @@ struct Surface {
 // Internal transmittance values (tau_10 at 656/587/486nm) from official SCHOTT & LZOS glass catalogs
 static std::vector<Surface> build_lens_prescription(int lens_type, double f_number,
                                                     double& geo_scale, double& glare_coeff,
-                                                    double coat_rgb[3]) {
-    Glass AIR  = Glass::from_nd_vd(1.0,     0.0,   1.000, 1.000, 1.000);
+                                                    double coat_rgb[3], double n_air = 1.000277) {
+    Glass AIR  = {n_air, 0.0, {1.000, 1.000, 1.000}}; // Physical Ciddor/Edlen darkroom air refractive index
     Glass SK16 = Glass::from_nd_vd(1.62041, 60.32, 0.997, 0.994, 0.992); // SCHOTT N-SK16
     Glass STK3 = Glass::from_nd_vd(1.65940, 57.20, 0.998, 0.994, 0.988); // LZOS STK3 / N-LaK9
     Glass STK9 = Glass::from_nd_vd(1.74240, 50.30, 0.997, 0.992, 0.984); // LZOS STK9 heavy lanthanum
@@ -758,6 +768,20 @@ int main(int argc, char** argv) {
                 p.coat_rgb[0] = r; p.coat_rgb[1] = g; p.coat_rgb[2] = b;
             }
         }
+        else if (a == "--paper-gamma") p.paper_gamma = std::clamp(std::stod(next()), 0.75, 1.35);
+        else if (a == "--paper-shoulder") p.paper_shoulder = std::clamp(std::stod(next()), 0.0, 0.35);
+        else if (a == "--paper-toe") p.paper_toe = std::clamp(std::stod(next()), 0.0, 0.04);
+        else if (a == "--paper-rgb") {
+            std::string v = next();
+            double r = 1.0, g = 1.0, b = 1.0;
+            if (std::sscanf(v.c_str(), "%lf,%lf,%lf", &r, &g, &b) == 3) {
+                p.paper_rgb[0] = r; p.paper_rgb[1] = g; p.paper_rgb[2] = b;
+            }
+        }
+        else if (a == "--temp-c") p.temp_c = std::clamp(std::stod(next()), 5.0, 40.0);
+        else if (a == "--humidity") p.humidity_pct = std::clamp(std::stod(next()), 10.0, 95.0);
+        else if (a == "--pressure") p.pressure_hpa = std::clamp(std::stod(next()), 700.0, 1080.0);
+        else if (a == "--head") p.head_type = (next() == "condenser") ? 1 : 0;
         else if (a == "--preview-w") p.preview_max_w = std::stoi(next());
         else if (a == "--quality") p.jpeg_quality = std::clamp(std::stoi(next()), 50, 100);
     }
@@ -838,13 +862,19 @@ int main(int argc, char** argv) {
     double px_pitch_film_mm = p.film_width_mm / double(W);
     double px_pitch_print_mm = px_pitch_film_mm * M;
 
+    // Ciddor/Edlen darkroom air refractive index n_air(T, P, RH)
+    double n_air = 1.0 + 2.765e-4 * (p.pressure_hpa / 1013.25) * (288.15 / (p.temp_c + 273.15))
+                       - 1.1e-8 * p.humidity_pct;
+    // Gelatin emulsion & cellulose paper fiber humidity swelling factor (RH 50% = 1.0)
+    double rh_swell = std::clamp(1.0 + 0.0045 * (p.humidity_pct - 50.0), 0.78, 1.25);
+
     std::vector<Surface> lens;
     double geo_scale = 0.0, glare_coeff = 0.0;
     double coat_rgb[3] = {1.0, 1.0, 1.0};
     double glass_trans[3] = {1.0, 1.0, 1.0};
     double z_obj = 0.0, z_img = 0.0, true_M = M, z_stop = 0.0;
     if (p.lens_type != LENS_APO) {
-        lens = build_lens_prescription(p.lens_type, p.f_number, geo_scale, glare_coeff, coat_rgb);
+        lens = build_lens_prescription(p.lens_type, p.f_number, geo_scale, glare_coeff, coat_rgb, n_air);
         calibrate_conjugates(lens, M, z_obj, z_img, true_M, z_stop);
 
         if (p.glare_override >= 0.0) glare_coeff = p.glare_override;
@@ -983,8 +1013,8 @@ int main(int argc, char** argv) {
         float w_direct = std::max(0.0f, 1.0f - w_short - w_broad);
 
         for (int c = 0; c < 3; ++c) {
-            double short_px = (0.12 * p.scatter_radius * wlen_mult[c]) / px_pitch_print_mm;
-            double broad_px = (0.85 * p.scatter_radius * wlen_mult[c]) / px_pitch_print_mm;
+            double short_px = (0.12 * p.scatter_radius * rh_swell * wlen_mult[c]) / px_pitch_print_mm;
+            double broad_px = (0.85 * p.scatter_radius * rh_swell * wlen_mult[c]) / px_pitch_print_mm;
             std::vector<float> s_short, s_broad;
             separable_exp_blur(opt[c], s_short, W, H, short_px);
             separable_exp_blur(opt[c], s_broad, W, H, broad_px);
@@ -995,16 +1025,36 @@ int main(int argc, char** argv) {
         }
     }
 
-    // 6. Stage 3: Reflective Paper Optical Density (D-max & Neutral Highlight Shoulder)
+    // 6. Stage 3: Darkroom Thermal Emulsion Sensitometry & Enlarger Head Callier Effect
+    // Pure darkroom physics (NO outdoor sunlight tint!):
+    //   - Temperature around 20C modulates silver-halide emulsion gamma, D-max, and subtle layer kinetics
+    //   - Condenser head (Q > 1) increases micro-contrast slightly vs Diffuser head (Q < 1)
+    double dT = p.temp_c - 20.0;
+    double callier_gamma = (p.head_type == 1) ? 1.04 : 0.985;
+    float eff_gamma = float(p.paper_gamma * callier_gamma * (1.0 + 0.0035 * dT));
+    double dmax_eff = std::clamp(p.dmax + 0.004 * dT, 1.80, 2.45);
+    float total_rgb[3] = {
+        float(p.paper_rgb[0] * (1.0 + 0.0008 * dT)),
+        float(p.paper_rgb[1]),
+        float(p.paper_rgb[2] * (1.0 - 0.0005 * dT))
+    };
+    float sh = float(p.paper_shoulder);
+    float toe = float(p.paper_toe);
+
+    // 7. Stage 4: Paper Emulsion H-D Sensitometry + Reflective D-max
     std::vector<unsigned char> out_srgb(N * 3);
-    float r_min = float(std::pow(10.0, -p.dmax));
+    float r_min = float(std::pow(10.0, -dmax_eff));
     float r_max = 0.988f;
     float d_blend = float(p.print_density);
 
     #pragma omp parallel for schedule(static)
     for (size_t i = 0; i < N; ++i) {
         for (int c = 0; c < 3; ++c) {
-            float v = std::clamp(opt[c][i], 0.0f, 1.0f);
+            float v = std::max(0.0f, opt[c][i] * total_rgb[c]);
+            if (toe > 0.0001f) v = toe + (1.0f - toe) * v;
+            if (std::abs(eff_gamma - 1.0f) > 0.002f) v = std::pow(std::clamp(v, 0.0f, 1.5f), eff_gamma);
+            if (sh > 0.001f) v = (v / (1.0f + sh * v)) * (1.0f + sh);
+            v = std::clamp(v, 0.0f, 1.0f);
             if (d_blend > 0.001f) {
                 float v_roll = v / (1.0f + 0.14f * v) * 1.14f;
                 float v_print = r_min + (r_max - r_min) * std::clamp(v_roll, 0.0f, 1.0f);

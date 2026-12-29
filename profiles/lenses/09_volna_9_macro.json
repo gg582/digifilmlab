@@ -7,11 +7,14 @@
     36.0,
     30.0
   ],
-  "glare": 0.0018,
+  "glare": 0.0022,
   "coating_rgb": [
     1.0,
     1.0,
     1.0
   ],
-  "glass_tint": true
+  "glass_tint": true,
+  "coating_type": "Soviet Multi-Coating (MC)",
+  "coating_layers": 3,
+  "coating_sheen": "Rich magenta, amber, blue-green"
 }

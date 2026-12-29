@@ -1,0 +1,17 @@
+{
+  "name": "Fine-Art Baryta Fiber (BaSO4 Base)",
+  "scatter": 0.2,
+  "scatter_radius": 0.9,
+  "wavelength_sep": 1.25,
+  "chroma_smooth": 0.3,
+  "print_density": 0.3,
+  "dmax": 2.08,
+  "paper_gamma": 0.95,
+  "paper_shoulder": 0.14,
+  "paper_toe": 0.006,
+  "paper_rgb": [
+    1.006,
+    1.001,
+    0.992
+  ]
+}

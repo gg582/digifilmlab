@@ -7,11 +7,14 @@
     54.0,
     49.0
   ],
-  "glare": 0.0006,
+  "glare": 0.0005,
   "coating_rgb": [
     1.0,
     1.0,
     1.002
   ],
-  "glass_tint": true
+  "glass_tint": true,
+  "coating_type": "Schneider High-Modulation MC",
+  "coating_layers": 7,
+  "coating_sheen": "Subdued green-violet"
 }

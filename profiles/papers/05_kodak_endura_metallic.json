@@ -1,0 +1,17 @@
+{
+  "name": "Kodak Endura Metallic (High-Dmax Gloss)",
+  "scatter": 0.07,
+  "scatter_radius": 0.4,
+  "wavelength_sep": 0.85,
+  "chroma_smooth": 0.18,
+  "print_density": 0.15,
+  "dmax": 2.34,
+  "paper_gamma": 1.06,
+  "paper_shoulder": 0.04,
+  "paper_toe": 0.0,
+  "paper_rgb": [
+    1.0,
+    1.0,
+    1.002
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "name": "[#1] Arid Desert/Plateau \u2014 APO-Componon HM + Endura Lustre",
+  "lens_profile": "02_schneider_apo_componon_hm.json",
+  "paper_profile": "03_kodak_endura_premier_lustre.json",
+  "climate_profile": "07_arid_high_plateau.json",
+  "film_format_idx": 0,
+  "print_size_idx": 3,
+  "fstop": 8.0,
+  "glass_tint": true,
+  "head": "diffuser"
+}

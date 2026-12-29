@@ -1,0 +1,11 @@
+{
+  "name": "[#1] UK/PNW Overcast \u2014 Leitz Focotar-2 + Baryta Fiber",
+  "lens_profile": "03_leitz_focotar2.json",
+  "paper_profile": "04_baryta_fiber_matte.json",
+  "climate_profile": "05_uk_pnw_maritime.json",
+  "film_format_idx": 0,
+  "print_size_idx": 3,
+  "fstop": 5.6,
+  "glass_tint": true,
+  "head": "condenser"
+}

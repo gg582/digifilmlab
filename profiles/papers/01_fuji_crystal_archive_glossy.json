@@ -1,0 +1,17 @@
+{
+  "name": "Fuji Crystal Archive Glossy (RA-4 Pro)",
+  "scatter": 0.1,
+  "scatter_radius": 0.55,
+  "wavelength_sep": 1.0,
+  "chroma_smooth": 0.22,
+  "print_density": 0.18,
+  "dmax": 2.28,
+  "paper_gamma": 1.02,
+  "paper_shoulder": 0.06,
+  "paper_toe": 0.0,
+  "paper_rgb": [
+    0.996,
+    1.0,
+    1.006
+  ]
+}

@@ -7,11 +7,14 @@
     27.0,
     22.0
   ],
-  "glare": 0.001,
+  "glare": 0.0055,
   "coating_rgb": [
     1.0,
     1.0,
     1.0
   ],
-  "glass_tint": true
+  "glass_tint": true,
+  "coating_type": "Early Soviet Single-Coating (P / Bare front)",
+  "coating_layers": 1,
+  "coating_sheen": "Pale bluish-white specular"
 }

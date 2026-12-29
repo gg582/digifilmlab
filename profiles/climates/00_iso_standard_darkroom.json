@@ -1,0 +1,6 @@
+{
+  "name": "ISO Standard Darkroom (20C, 50% RH, 1013 hPa)",
+  "temp_c": 20.0,
+  "humidity_pct": 50.0,
+  "pressure_hpa": 1013.25
+}

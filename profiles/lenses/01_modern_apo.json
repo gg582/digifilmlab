@@ -7,11 +7,14 @@
     76.0,
     72.0
   ],
-  "glare": 0.0,
+  "glare": 0.0002,
   "coating_rgb": [
     1.0,
     1.0,
     1.0
   ],
-  "glass_tint": false
+  "glass_tint": false,
+  "coating_type": "Rodenstock Modern Multi-Coating",
+  "coating_layers": 9,
+  "coating_sheen": "Faint neutral green-magenta"
 }

@@ -1,0 +1,11 @@
+{
+  "name": "[#1] Nordic/Russia Winter \u2014 Meogon-S + Baryta Fiber",
+  "lens_profile": "04_meopta_meogon_s.json",
+  "paper_profile": "04_baryta_fiber_matte.json",
+  "climate_profile": "03_nordic_russia_winter.json",
+  "film_format_idx": 0,
+  "print_size_idx": 3,
+  "fstop": 5.6,
+  "glass_tint": true,
+  "head": "diffuser"
+}

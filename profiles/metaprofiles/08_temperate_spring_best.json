@@ -1,0 +1,11 @@
+{
+  "name": "[#1] Temperate Spring \u2014 C.E. Rokkor-X + Endura Lustre",
+  "lens_profile": "06_minolta_ce_rokkor_x.json",
+  "paper_profile": "03_kodak_endura_premier_lustre.json",
+  "climate_profile": "08_temperate_spring.json",
+  "film_format_idx": 0,
+  "print_size_idx": 3,
+  "fstop": 5.6,
+  "glass_tint": true,
+  "head": "diffuser"
+}

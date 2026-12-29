@@ -7,11 +7,14 @@
     45.0,
     39.0
   ],
-  "glare": 0.0004,
+  "glare": 0.0003,
   "coating_rgb": [
     0.998,
     1.0,
     1.008
   ],
-  "glass_tint": true
+  "glass_tint": true,
+  "coating_type": "Fujinon EBC (Electron Beam Coating)",
+  "coating_layers": 11,
+  "coating_sheen": "Ultra-dim emerald-amber"
 }

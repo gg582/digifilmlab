@@ -7,11 +7,14 @@
     40.0,
     35.0
   ],
-  "glare": 0.0009,
+  "glare": 0.0034,
   "coating_rgb": [
     1.001,
     1.0,
     0.997
   ],
-  "glass_tint": true
+  "glass_tint": true,
+  "coating_type": "Soviet Single-Coating (MgF2)",
+  "coating_layers": 1,
+  "coating_sheen": "Bluish-amber"
 }

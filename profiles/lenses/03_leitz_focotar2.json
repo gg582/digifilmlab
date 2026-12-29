@@ -7,11 +7,14 @@
     47.0,
     40.0
   ],
-  "glare": 0.0008,
+  "glare": 0.0007,
   "coating_rgb": [
     1.0,
     1.0,
     1.003
   ],
-  "glass_tint": true
+  "glass_tint": true,
+  "coating_type": "Leitz Wetzlar Multi-Coating (MC)",
+  "coating_layers": 5,
+  "coating_sheen": "Neutral magenta-violet"
 }

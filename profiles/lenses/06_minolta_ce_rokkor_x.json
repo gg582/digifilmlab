@@ -7,11 +7,14 @@
     44.0,
     37.0
   ],
-  "glare": 0.0011,
+  "glare": 0.0009,
   "coating_rgb": [
     1.006,
     1.0,
     0.99
   ],
-  "glass_tint": true
+  "glass_tint": true,
+  "coating_type": "Minolta Achromatic Coating (AC / MC)",
+  "coating_layers": 7,
+  "coating_sheen": "Subdued magenta-purple-pale green"
 }

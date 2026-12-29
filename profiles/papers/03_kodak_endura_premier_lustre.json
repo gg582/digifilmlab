@@ -1,0 +1,17 @@
+{
+  "name": "Kodak Endura Premier Lustre (RA-4 Pro)",
+  "scatter": 0.14,
+  "scatter_radius": 0.7,
+  "wavelength_sep": 1.1,
+  "chroma_smooth": 0.26,
+  "print_density": 0.24,
+  "dmax": 2.18,
+  "paper_gamma": 0.98,
+  "paper_shoulder": 0.11,
+  "paper_toe": 0.003,
+  "paper_rgb": [
+    1.004,
+    1.0,
+    0.996
+  ]
+}

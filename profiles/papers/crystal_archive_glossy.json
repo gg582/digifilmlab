@@ -1,9 +1,0 @@
-{
-  "name": "Crystal Archive Glossy (Pro)",
-  "scatter": 0.1,
-  "scatter_radius": 0.55,
-  "wavelength_sep": 1.0,
-  "chroma_smooth": 0.22,
-  "print_density": 0.18,
-  "dmax": 2.28
-}

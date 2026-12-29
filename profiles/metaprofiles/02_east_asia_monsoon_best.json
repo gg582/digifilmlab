@@ -1,0 +1,11 @@
+{
+  "name": "[#1] Korea/Japan Monsoon Summer \u2014 Fujinon-EX EBC + Crystal Archive",
+  "lens_profile": "05_fujinon_ex_ebc.json",
+  "paper_profile": "01_fuji_crystal_archive_glossy.json",
+  "climate_profile": "02_korea_japan_monsoon.json",
+  "film_format_idx": 0,
+  "print_size_idx": 3,
+  "fstop": 5.6,
+  "glass_tint": true,
+  "head": "condenser"
+}
