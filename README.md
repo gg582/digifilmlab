@@ -21,15 +21,24 @@ Physical optical enlarger and high-grade photographic paper subsurface scatterin
 - **Chroma-only scanner neutralization**: Neutralizes minilab scanner RGB chroma grain without blurring luminance detail.
 - **Reflective print density (`D-max`)**: Smooth neutral paper highlight shoulder and reflective optical density floor.
 
+## JSON Profiles (Independent Paper & Lens Storage)
+
+Paper stocks and enlarger lenses are stored as standalone JSON files rather than hardcoded presets:
+- Built-in profiles: `profiles/papers/*.json` and `profiles/lenses/*.json`
+- User custom profiles (auto-loaded at startup):
+  - **Linux**: `~/.config/digifilmlab/profiles/{papers,lenses}/`
+  - **macOS**: `~/Library/Application Support/digifilmlab/profiles/{papers,lenses}/`
+  - **Windows**: `%APPDATA%\digifilmlab\profiles\{papers,lenses}\`
+
+Use **Load / Save Lens JSON** and **Load / Save Paper JSON** directly from the GUI to create and share custom optical profiles.
+
 ## Build & Run
 
-Dependencies (Debian/Ubuntu):
+Cross-platform (Linux / macOS / Windows MSYS2):
 ```bash
+# Debian/Ubuntu example:
 sudo apt install g++ libjpeg-dev python3-gi gir1.2-gtk-3.0
-```
 
-Build and launch:
-```bash
 make
-./digiFilmLab
+python3 digifilmlab.py
 ```

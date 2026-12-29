@@ -1,0 +1,17 @@
+{
+  "name": "Classic 1970s Double-Gauss 50mm (6e/4g)",
+  "lens_code": "classic",
+  "default_fstop": 5.6,
+  "gost_lpmm": [
+    48.0,
+    42.0,
+    35.0
+  ],
+  "glare": 0.002,
+  "coating_rgb": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "glass_tint": true
+}

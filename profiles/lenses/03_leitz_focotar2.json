@@ -1,0 +1,17 @@
+{
+  "name": "Leitz Focotar-2 50mm f/4.5 (5e/4g)",
+  "lens_code": "focotar2",
+  "default_fstop": 5.6,
+  "gost_lpmm": [
+    52.0,
+    47.0,
+    40.0
+  ],
+  "glare": 0.0008,
+  "coating_rgb": [
+    1.0,
+    1.0,
+    1.003
+  ],
+  "glass_tint": true
+}

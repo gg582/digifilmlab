@@ -1,0 +1,17 @@
+{
+  "name": "Vega-11U 50mm f/2.8 (USSR 5e/4g)",
+  "lens_code": "vega11u",
+  "default_fstop": 5.6,
+  "gost_lpmm": [
+    50.0,
+    41.0,
+    32.0
+  ],
+  "glare": 0.001,
+  "coating_rgb": [
+    1.002,
+    1.0,
+    0.996
+  ],
+  "glass_tint": true
+}

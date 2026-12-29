@@ -1,0 +1,17 @@
+{
+  "name": "Minolta C.E. Rokkor-X 50mm f/2.8 (6e/4g)",
+  "lens_code": "rokkor",
+  "default_fstop": 5.6,
+  "gost_lpmm": [
+    49.0,
+    44.0,
+    37.0
+  ],
+  "glare": 0.0011,
+  "coating_rgb": [
+    1.006,
+    1.0,
+    0.99
+  ],
+  "glass_tint": true
+}

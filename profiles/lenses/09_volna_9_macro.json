@@ -1,0 +1,17 @@
+{
+  "name": "Volna-9 50mm f/2.8 Macro (USSR 6e/5g)",
+  "lens_code": "volna9",
+  "default_fstop": 5.6,
+  "gost_lpmm": [
+    42.0,
+    36.0,
+    30.0
+  ],
+  "glare": 0.0018,
+  "coating_rgb": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "glass_tint": true
+}

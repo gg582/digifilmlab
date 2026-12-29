@@ -1,0 +1,17 @@
+{
+  "name": "Carl Zeiss Jena Tessar 50mm f/3.5 T (GDR 4e/3g)",
+  "lens_code": "czjtessar",
+  "default_fstop": 5.6,
+  "gost_lpmm": [
+    47.0,
+    34.0,
+    26.0
+  ],
+  "glare": 0.0008,
+  "coating_rgb": [
+    1.002,
+    1.0,
+    0.998
+  ],
+  "glass_tint": true
+}

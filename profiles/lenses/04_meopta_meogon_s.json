@@ -1,0 +1,17 @@
+{
+  "name": "Meopta Meogon-S 50mm f/2.8 (CZ 6e/4g)",
+  "lens_code": "meogon",
+  "default_fstop": 5.6,
+  "gost_lpmm": [
+    52.0,
+    46.0,
+    39.0
+  ],
+  "glare": 0.0007,
+  "coating_rgb": [
+    1.0,
+    1.0,
+    1.003
+  ],
+  "glass_tint": true
+}

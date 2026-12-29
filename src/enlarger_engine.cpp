@@ -50,6 +50,13 @@ struct Params {
     double print_density   = 0.18;
     double dmax            = 2.28;
     bool   glass_tint      = true;
+    // Optional JSON lens-profile overrides (< 0 means use built-in lens defaults)
+    double lpmm_center     = -1.0;
+    double lpmm_mid        = -1.0;
+    double lpmm_edge       = -1.0;
+    double glare_override  = -1.0;
+    bool   coat_override   = false;
+    double coat_rgb[3]     = {1.0, 1.0, 1.0};
     int    preview_max_w   = 0;
     int    jpeg_quality    = 96;
 };
@@ -519,7 +526,8 @@ static std::vector<float> build_lens_psf(int lens_type, const std::vector<Surfac
                                          double z_obj, double z_img, double true_M, double z_stop,
                                          double geo_scale, double lambda_um, double f_number,
                                          double field_mm, double px_pitch_film_mm,
-                                         double emul_r0_print_um, int rad) {
+                                         double emul_r0_print_um, int rad,
+                                         double ov_c, double ov_m, double ov_e) {
     int sz = 2 * rad + 1;
     std::vector<double> acc(sz * sz, 0.0);
 
@@ -605,7 +613,9 @@ static std::vector<float> build_lens_psf(int lens_type, const std::vector<Surfac
         };
 
         double gost_lpmm = 42.0;
-        if (lens_type == LENS_VOLNA9)        gost_lpmm = interp3(42.0, 36.0, 30.0);
+        if (ov_c > 0.0 && ov_m > 0.0 && ov_e > 0.0) {
+            gost_lpmm = interp3(ov_c, ov_m, ov_e);
+        } else if (lens_type == LENS_VOLNA9)        gost_lpmm = interp3(42.0, 36.0, 30.0);
         else if (lens_type == LENS_ULTRON)   gost_lpmm = interp3(43.0, 33.0, 24.0);
         else if (lens_type == LENS_TESSAR)   gost_lpmm = interp3(43.0, 27.0, 22.0);
         else if (lens_type == LENS_CLASSIC)  gost_lpmm = interp3(48.0, 42.0, 35.0);
@@ -736,6 +746,18 @@ int main(int argc, char** argv) {
         else if (a == "--print-density") p.print_density = std::clamp(std::stod(next()), 0.0, 1.0);
         else if (a == "--dmax") p.dmax = std::clamp(std::stod(next()), 1.8, 2.5);
         else if (a == "--glass-tint") p.glass_tint = (next() != "0");
+        else if (a == "--lpmm-center") p.lpmm_center = std::stod(next());
+        else if (a == "--lpmm-mid") p.lpmm_mid = std::stod(next());
+        else if (a == "--lpmm-edge") p.lpmm_edge = std::stod(next());
+        else if (a == "--glare") p.glare_override = std::clamp(std::stod(next()), 0.0, 0.05);
+        else if (a == "--coat-rgb") {
+            std::string v = next();
+            double r = 1.0, g = 1.0, b = 1.0;
+            if (std::sscanf(v.c_str(), "%lf,%lf,%lf", &r, &g, &b) == 3) {
+                p.coat_override = true;
+                p.coat_rgb[0] = r; p.coat_rgb[1] = g; p.coat_rgb[2] = b;
+            }
+        }
         else if (a == "--preview-w") p.preview_max_w = std::stoi(next());
         else if (a == "--quality") p.jpeg_quality = std::clamp(std::stoi(next()), 50, 100);
     }
@@ -825,6 +847,13 @@ int main(int argc, char** argv) {
         lens = build_lens_prescription(p.lens_type, p.f_number, geo_scale, glare_coeff, coat_rgb);
         calibrate_conjugates(lens, M, z_obj, z_img, true_M, z_stop);
 
+        if (p.glare_override >= 0.0) glare_coeff = p.glare_override;
+        if (p.coat_override) {
+            coat_rgb[0] = p.coat_rgb[0];
+            coat_rgb[1] = p.coat_rgb[1];
+            coat_rgb[2] = p.coat_rgb[2];
+        }
+
         // Compute physical Beer-Lambert spectral transmittance across all glass elements + coating
         for (const auto& s : lens) {
             if (s.thickness > 0.0 && s.glass.A > 1.01) {
@@ -856,7 +885,8 @@ int main(int argc, char** argv) {
         for (int c = 0; c < 3; ++c) {
             psf[z][c] = build_lens_psf(p.lens_type, lens, z_obj, z_img, true_M, z_stop,
                                        geo_scale, lambdas[c], p.f_number, fields[z],
-                                       px_pitch_film_mm, emul_um[c], RAD);
+                                       px_pitch_film_mm, emul_um[c], RAD,
+                                       p.lpmm_center, p.lpmm_mid, p.lpmm_edge);
         }
     }
 

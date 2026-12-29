@@ -1,0 +1,17 @@
+{
+  "name": "Vega-5U 105mm f/4 (USSR MF 5e/4g)",
+  "lens_code": "vega5u",
+  "default_fstop": 5.6,
+  "gost_lpmm": [
+    45.0,
+    40.0,
+    35.0
+  ],
+  "glare": 0.0009,
+  "coating_rgb": [
+    1.001,
+    1.0,
+    0.997
+  ],
+  "glass_tint": true
+}

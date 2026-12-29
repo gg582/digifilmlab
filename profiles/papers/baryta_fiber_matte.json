@@ -1,0 +1,9 @@
+{
+  "name": "Baryta Fiber Matte (Fine-Art)",
+  "scatter": 0.2,
+  "scatter_radius": 0.9,
+  "wavelength_sep": 1.25,
+  "chroma_smooth": 0.32,
+  "print_density": 0.3,
+  "dmax": 2.08
+}

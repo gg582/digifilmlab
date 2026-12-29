@@ -1,0 +1,17 @@
+{
+  "name": "Modern APO 50mm f/2.8 (Apo-Rodagon-N)",
+  "lens_code": "apo",
+  "default_fstop": 5.6,
+  "gost_lpmm": [
+    80.0,
+    76.0,
+    72.0
+  ],
+  "glare": 0.0,
+  "coating_rgb": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "glass_tint": false
+}
