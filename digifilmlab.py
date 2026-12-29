@@ -169,6 +169,10 @@ class DigiFilmLabWindow(Gtk.Window):
         self.sld_density = self._add_slider(ctrl, "Reflective Print Density", 0.0, 1.00, 0.02, 0.18)
         self.sld_dmax = self._add_slider(ctrl, "Paper D-max", 1.90, 2.40, 0.01, 2.28)
 
+        self.chk_glass_tint = Gtk.CheckButton(label="Glass & Coating Spectral Tint (Beer-Lambert)")
+        self.chk_glass_tint.set_active(True)
+        ctrl.pack_start(self.chk_glass_tint, False, False, 2)
+
         # Export actions
         ctrl.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 6)
 
@@ -252,6 +256,7 @@ class DigiFilmLabWindow(Gtk.Window):
             "--chroma-smooth", f"{self.sld_chroma.get_value():.3f}",
             "--print-density", f"{self.sld_density.get_value():.3f}",
             "--dmax", f"{self.sld_dmax.get_value():.3f}",
+            "--glass-tint", "1" if self.chk_glass_tint.get_active() else "0",
             "--preview-w", str(preview_w),
             "--quality", "96",
         ]

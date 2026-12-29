@@ -45,6 +45,7 @@ struct Params {
     double chroma_smooth   = 0.22;
     double print_density   = 0.18;
     double dmax            = 2.28;
+    bool   glass_tint      = true;
     int    preview_max_w   = 0;
     int    jpeg_quality    = 96;
 };
@@ -61,14 +62,15 @@ struct Vec3 {
 
 struct Glass {
     double A, B;
-    static Glass from_nd_vd(double nd, double vd) {
-        if (vd <= 0.0) return {1.0, 0.0};
+    double tau10[3]; // Official internal transmittance per 10mm at C(656nm), d(587nm), F(486nm)
+    static Glass from_nd_vd(double nd, double vd, double tR = 1.0, double tG = 1.0, double tB = 1.0) {
+        if (vd <= 0.0) return {1.0, 0.0, {1.0, 1.0, 1.0}};
         constexpr double lF = 0.48613, lC = 0.65627, ld = 0.58756;
         double dn = (nd - 1.0) / vd;
         double inv_diff = (1.0 / (lF * lF)) - (1.0 / (lC * lC));
         double B = dn / inv_diff;
         double A = nd - B / (ld * ld);
-        return {A, B};
+        return {A, B, {tR, tG, tB}};
     }
     double n(double lambda_um) const { return A + B / (lambda_um * lambda_um); }
 };
@@ -82,16 +84,20 @@ struct Surface {
 };
 
 // Build optical glass surface prescription for each classical lens family (f ~ 50mm)
+// Internal transmittance values (tau_10 at 656/587/486nm) from official SCHOTT & LZOS glass catalogs
 static std::vector<Surface> build_lens_prescription(int lens_type, double f_number,
-                                                    double& geo_scale, double& glare_coeff) {
-    Glass AIR  = Glass::from_nd_vd(1.0, 0.0);
-    Glass SK16 = Glass::from_nd_vd(1.62041, 60.32); // Dense barium crown (TK16 / SK16)
-    Glass STK3 = Glass::from_nd_vd(1.65940, 57.20); // Soviet lanthanum crown (STK3 / LaK)
-    Glass STK9 = Glass::from_nd_vd(1.74240, 50.30); // High-index lanthanum crown (Volna-9)
-    Glass F2   = Glass::from_nd_vd(1.62004, 36.37); // Standard flint (F2)
-    Glass TF3  = Glass::from_nd_vd(1.71720, 29.51); // Heavy flint (Zenitar-M / Ultron)
-    Glass BK7  = Glass::from_nd_vd(1.51680, 64.17); // Borosilicate crown
+                                                    double& geo_scale, double& glare_coeff,
+                                                    double coat_rgb[3]) {
+    Glass AIR  = Glass::from_nd_vd(1.0,     0.0,   1.000, 1.000, 1.000);
+    Glass SK16 = Glass::from_nd_vd(1.62041, 60.32, 0.997, 0.994, 0.992); // SCHOTT N-SK16
+    Glass STK3 = Glass::from_nd_vd(1.65940, 57.20, 0.998, 0.994, 0.988); // LZOS STK3 / N-LaK9
+    Glass STK9 = Glass::from_nd_vd(1.74240, 50.30, 0.997, 0.992, 0.984); // LZOS STK9 heavy lanthanum
+    Glass F2   = Glass::from_nd_vd(1.62004, 36.37, 0.999, 0.998, 0.996); // SCHOTT F2
+    Glass TF3  = Glass::from_nd_vd(1.71720, 29.51, 0.998, 0.994, 0.978); // LZOS TF3 dense flint
+    Glass BK7  = Glass::from_nd_vd(1.51680, 64.17, 0.999, 0.999, 0.998); // SCHOTT N-BK7
+    Glass FK51 = Glass::from_nd_vd(1.48656, 84.47, 0.998, 0.997, 0.997); // SCHOTT N-FK51A
 
+    coat_rgb[0] = 1.0; coat_rgb[1] = 1.0; coat_rgb[2] = 1.0;
     double stop_r = (50.0 / (2.0 * f_number)) * 0.86;
 
     if (lens_type == LENS_ULTRON) {
@@ -155,29 +161,30 @@ static std::vector<Surface> build_lens_prescription(int lens_type, double f_numb
 
     if (lens_type == LENS_FOCOTAR2) {
         // Leitz Focotar-2 50mm f/4.5 (5-element 4-group asymmetric darkroom legend)
-        // Fewer air-glass surfaces -> exceptional micro-contrast & tonal separation
+        // Flat spectral transmission coating engineered for projection printing
         geo_scale = 0.035;
         glare_coeff = 0.0008;
+        coat_rgb[0] = 1.000; coat_rgb[1] = 1.000; coat_rgb[2] = 1.003;
         return {
-            {  28.40,  4.10, 12.2, STK9, false }, // E1: Front lanthanum crown
+            {  28.40,  4.10, 12.2, STK9, false },
             {  92.00,  0.40, 11.8, AIR,  false },
-            {  18.20,  4.80, 10.6, SK16, false }, // E2: Positive meniscus
+            {  18.20,  4.80, 10.6, SK16, false },
             {  44.50,  2.80,  9.4, AIR,  false },
-            {   0.00,  3.20, stop_r, AIR, true }, // Iris stop
-            { -15.40,  1.80,  9.2, F2,   false }, // E3+E4: Rear cemented doublet
+            {   0.00,  3.20, stop_r, AIR, true },
+            { -15.40,  1.80,  9.2, F2,   false },
             {  72.00,  5.10, 10.8, STK9, false },
             { -21.20,  0.45, 11.6, AIR,  false },
-            {  86.00,  3.80, 12.4, SK16, false }, // E5: Rear field-flattening crown
+            {  86.00,  3.80, 12.4, SK16, false },
             { -33.80,  0.00, 12.6, AIR,  false },
         };
     }
 
     if (lens_type == LENS_COMPONON) {
         // Schneider APO-Componon HM 45mm f/4 (6-element 4-group High-Modulation APO)
-        // Low-dispersion crown + ultra-flat field for large 12R-20R prints
-        Glass FK51 = Glass::from_nd_vd(1.48656, 84.47); // Fluorite/ED low-dispersion glass
+        // N-FK51A fluorite/ED low-dispersion glass -> near-zero spectral tint
         geo_scale = 0.025;
         glare_coeff = 0.0006;
+        coat_rgb[0] = 1.000; coat_rgb[1] = 1.000; coat_rgb[2] = 1.002;
         return {
             {  27.20,  3.90, 13.0, FK51, false },
             {  88.00,  0.25, 12.6, AIR,  false },
@@ -195,9 +202,10 @@ static std::vector<Surface> build_lens_prescription(int lens_type, double f_numb
 
     if (lens_type == LENS_FUJINON) {
         // Fujinon-EX 50mm f/2.8 EBC (6-element 4-group, 11-layer Electron Beam Coating)
-        // Ultra-low veiling glare for transparent shadows & clean RA-4 color separation
+        // Clean, crisp cool-neutral EBC transmission
         geo_scale = 0.038;
         glare_coeff = 0.0004;
+        coat_rgb[0] = 0.998; coat_rgb[1] = 1.000; coat_rgb[2] = 1.008;
         return {
             {  30.10,  4.15, 14.2, STK3, false },
             {  96.00,  0.28, 13.8, AIR,  false },
@@ -215,9 +223,10 @@ static std::vector<Surface> build_lens_prescription(int lens_type, double f_numb
 
     if (lens_type == LENS_ROKKOR) {
         // Minolta C.E. Rokkor-X 50mm f/2.8 (6-element 4-group Achromatic Coating)
-        // Smooth color rendition & uniform flat-field performance at f/5.6
+        // Gentle warm-neutral Rokkor lanthanum rendition
         geo_scale = 0.040;
         glare_coeff = 0.0011;
+        coat_rgb[0] = 1.006; coat_rgb[1] = 1.000; coat_rgb[2] = 0.990;
         return {
             {  30.40,  4.25, 14.2, SK16, false },
             {  97.00,  0.30, 13.8, AIR,  false },
@@ -631,6 +640,7 @@ int main(int argc, char** argv) {
         else if (a == "--chroma-smooth") p.chroma_smooth = std::clamp(std::stod(next()), 0.0, 1.0);
         else if (a == "--print-density") p.print_density = std::clamp(std::stod(next()), 0.0, 1.0);
         else if (a == "--dmax") p.dmax = std::clamp(std::stod(next()), 1.8, 2.5);
+        else if (a == "--glass-tint") p.glass_tint = (next() != "0");
         else if (a == "--preview-w") p.preview_max_w = std::stoi(next());
         else if (a == "--quality") p.jpeg_quality = std::clamp(std::stoi(next()), 50, 100);
     }
@@ -713,10 +723,25 @@ int main(int argc, char** argv) {
 
     std::vector<Surface> lens;
     double geo_scale = 0.0, glare_coeff = 0.0;
+    double coat_rgb[3] = {1.0, 1.0, 1.0};
+    double glass_trans[3] = {1.0, 1.0, 1.0};
     double z_obj = 0.0, z_img = 0.0, true_M = M, z_stop = 0.0;
     if (p.lens_type != LENS_APO) {
-        lens = build_lens_prescription(p.lens_type, p.f_number, geo_scale, glare_coeff);
+        lens = build_lens_prescription(p.lens_type, p.f_number, geo_scale, glare_coeff, coat_rgb);
         calibrate_conjugates(lens, M, z_obj, z_img, true_M, z_stop);
+
+        // Compute physical Beer-Lambert spectral transmittance across all glass elements + coating
+        for (const auto& s : lens) {
+            if (s.thickness > 0.0 && s.glass.A > 1.01) {
+                for (int c = 0; c < 3; ++c) {
+                    glass_trans[c] *= std::pow(s.glass.tau10[c], s.thickness / 10.0);
+                }
+            }
+        }
+        for (int c = 0; c < 3; ++c) glass_trans[c] *= coat_rgb[c];
+        // Exposure-normalize to Green (d-line) = 1.0 so only true spectral color bias remains
+        double ref_g = glass_trans[1];
+        for (int c = 0; c < 3; ++c) glass_trans[c] /= ref_g;
     }
 
     const double lambdas[3] = { 0.65627, 0.58756, 0.48613 };
@@ -795,6 +820,15 @@ int main(int argc, char** argv) {
                 opt[1][oidx] = sum[1];
                 opt[2][oidx] = sum[2];
             }
+        }
+    }
+
+    // Apply physical Beer-Lambert glass + coating spectral transmittance (Linear Light)
+    if (p.glass_tint && p.lens_type != LENS_APO) {
+        for (int c = 0; c < 3; ++c) {
+            float gain = float(glass_trans[c]);
+            #pragma omp parallel for schedule(static)
+            for (size_t i = 0; i < N; ++i) opt[c][i] *= gain;
         }
     }
 
@@ -877,7 +911,8 @@ int main(int argc, char** argv) {
     jpeg_destroy_compress(&ocinfo);
     std::fclose(fout);
 
-    std::printf("digiFilmLab rendered: %s (%dx%d, lens=%s, M=%.2fx, f/%.1f)\n",
-                p.output_path.c_str(), W, H, lens_name(p.lens_type), true_M, p.f_number);
+    std::printf("digiFilmLab rendered: %s (%dx%d, lens=%s, M=%.2fx, f/%.1f, T_rgb=%.4f/%.4f/%.4f)\n",
+                p.output_path.c_str(), W, H, lens_name(p.lens_type), true_M, p.f_number,
+                glass_trans[0], glass_trans[1], glass_trans[2]);
     return 0;
 }
