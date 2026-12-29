@@ -21,15 +21,19 @@
 static constexpr double PI = 3.14159265358979323846;
 
 enum LensType {
-    LENS_APO      = 0,
-    LENS_ULTRON   = 1,
-    LENS_VOLNA9   = 2,
-    LENS_TESSAR   = 3,
-    LENS_CLASSIC  = 4,
-    LENS_FOCOTAR2 = 5,
-    LENS_COMPONON = 6,
-    LENS_FUJINON  = 7,
-    LENS_ROKKOR   = 8,
+    LENS_APO       = 0,
+    LENS_ULTRON    = 1,
+    LENS_VOLNA9    = 2,
+    LENS_TESSAR    = 3,
+    LENS_CLASSIC   = 4,
+    LENS_FOCOTAR2  = 5,
+    LENS_COMPONON  = 6,
+    LENS_FUJINON   = 7,
+    LENS_ROKKOR    = 8,
+    LENS_VEGA11U   = 9,
+    LENS_VEGA5U    = 10,
+    LENS_CZJTESSAR = 11,
+    LENS_MEOGON    = 12,
 };
 
 struct Params {
@@ -239,6 +243,85 @@ static std::vector<Surface> build_lens_prescription(int lens_type, double f_numb
             { -19.60,  0.30, 12.3, AIR,  false },
             { -94.50,  4.25, 13.8, SK16, false },
             { -30.80,  0.00, 14.2, AIR,  false },
+        };
+    }
+
+    if (lens_type == LENS_VEGA11U) {
+        // Soviet Vega-11U 50mm f/2.8 (KMZ/LZOS 5-element 4-group Xenotar-type enlarger)
+        // Official GOST: 50 / 32 lp/mm center/edge
+        geo_scale = 0.042;
+        glare_coeff = 0.0010;
+        coat_rgb[0] = 1.002; coat_rgb[1] = 1.000; coat_rgb[2] = 0.996;
+        return {
+            {  26.80,  4.10, 12.6, STK3, false }, // E1: Front lanthanum crown
+            {  88.00,  0.35, 12.2, AIR,  false },
+            {  17.90,  4.90, 11.0, SK16, false }, // E2: Positive meniscus
+            {  46.00,  2.90,  9.8, AIR,  false },
+            {   0.00,  3.10, stop_r, AIR, true }, // Iris stop
+            { -15.10,  1.85,  9.5, F2,   false }, // E3+E4: Cemented rear doublet
+            {  74.00,  5.00, 11.0, STK3, false },
+            { -20.80,  0.40, 11.8, AIR,  false },
+            {  84.00,  3.80, 12.5, SK16, false }, // E5: Rear positive crown
+            { -32.40,  0.00, 12.8, AIR,  false },
+        };
+    }
+
+    if (lens_type == LENS_VEGA5U) {
+        // Soviet Vega-5U 105mm f/4 (LZOS 5-element 4-group medium-format enlarger)
+        // High edge-to-edge uniformity across 35mm/6x6 frames (GOST 45/35 lp/mm)
+        geo_scale = 0.036;
+        glare_coeff = 0.0009;
+        coat_rgb[0] = 1.001; coat_rgb[1] = 1.000; coat_rgb[2] = 0.997;
+        return {
+            {  28.20,  3.90, 13.0, STK3, false },
+            {  94.00,  0.35, 12.6, AIR,  false },
+            {  18.80,  4.70, 11.4, SK16, false },
+            {  49.00,  2.80, 10.2, AIR,  false },
+            {   0.00,  3.00, stop_r, AIR, true },
+            { -15.80,  1.80,  9.8, F2,   false },
+            {  78.00,  4.90, 11.2, STK3, false },
+            { -21.60,  0.40, 12.0, AIR,  false },
+            {  89.00,  3.70, 12.8, SK16, false },
+            { -34.00,  0.00, 13.0, AIR,  false },
+        };
+    }
+
+    if (lens_type == LENS_CZJTESSAR) {
+        // East German Carl Zeiss Jena Tessar 50mm f/3.5 T (4-element 3-group, T-coating)
+        // Precision Jena glass & T-coating -> punchy tonal micro-contrast
+        geo_scale = 0.068;
+        glare_coeff = 0.0008;
+        coat_rgb[0] = 1.002; coat_rgb[1] = 1.000; coat_rgb[2] = 0.998;
+        return {
+            {  16.28,  3.57, 10.5, SK16, false },
+            { -275.0,  2.75, 10.0, AIR,  false },
+            { -34.57,  1.45,  8.5, F2,   false },
+            {  15.82,  2.40,  8.2, AIR,  false },
+            {   0.00,  2.65, stop_r, AIR, true },
+            { -120.0,  1.50,  8.8, BK7,  false },
+            {  16.10,  4.10,  9.8, SK16, false },
+            { -23.95,  0.00, 10.4, AIR,  false },
+        };
+    }
+
+    if (lens_type == LENS_MEOGON) {
+        // Czechoslovak Meopta Meogon-S 50mm f/2.8 (6-element 4-group pro enlarger)
+        // Eastern Bloc flagship rival to Rodagon/Componon: high flatness & clean MC color
+        geo_scale = 0.036;
+        glare_coeff = 0.0007;
+        coat_rgb[0] = 1.000; coat_rgb[1] = 1.000; coat_rgb[2] = 1.003;
+        return {
+            {  30.20,  4.20, 14.2, SK16, false },
+            {  96.50,  0.28, 13.8, AIR,  false },
+            {  19.30,  5.50, 12.1, STK3, false },
+            { -83.00,  1.75, 10.9, F2,   false },
+            {  13.00,  5.30,  9.4, AIR,  false },
+            {   0.00,  5.30, stop_r, AIR, true },
+            { -13.10,  1.75,  9.4, F2,   false },
+            {  80.50,  5.50, 11.0, STK3, false },
+            { -19.50,  0.28, 12.2, AIR,  false },
+            { -94.00,  4.20, 13.8, SK16, false },
+            { -30.60,  0.00, 14.2, AIR,  false },
         };
     }
 
@@ -526,10 +609,14 @@ static std::vector<float> build_lens_psf(int lens_type, const std::vector<Surfac
         else if (lens_type == LENS_ULTRON)   gost_lpmm = interp3(43.0, 33.0, 24.0);
         else if (lens_type == LENS_TESSAR)   gost_lpmm = interp3(43.0, 27.0, 22.0);
         else if (lens_type == LENS_CLASSIC)  gost_lpmm = interp3(48.0, 42.0, 35.0);
-        else if (lens_type == LENS_FOCOTAR2) gost_lpmm = interp3(52.0, 47.0, 40.0);
-        else if (lens_type == LENS_COMPONON) gost_lpmm = interp3(58.0, 54.0, 49.0);
-        else if (lens_type == LENS_FUJINON)  gost_lpmm = interp3(50.0, 45.0, 39.0);
-        else if (lens_type == LENS_ROKKOR)   gost_lpmm = interp3(49.0, 44.0, 37.0);
+        else if (lens_type == LENS_FOCOTAR2)  gost_lpmm = interp3(52.0, 47.0, 40.0);
+        else if (lens_type == LENS_COMPONON)  gost_lpmm = interp3(58.0, 54.0, 49.0);
+        else if (lens_type == LENS_FUJINON)   gost_lpmm = interp3(50.0, 45.0, 39.0);
+        else if (lens_type == LENS_ROKKOR)    gost_lpmm = interp3(49.0, 44.0, 37.0);
+        else if (lens_type == LENS_VEGA11U)   gost_lpmm = interp3(50.0, 41.0, 32.0);
+        else if (lens_type == LENS_VEGA5U)    gost_lpmm = interp3(45.0, 40.0, 35.0);
+        else if (lens_type == LENS_CZJTESSAR) gost_lpmm = interp3(47.0, 34.0, 26.0);
+        else if (lens_type == LENS_MEOGON)    gost_lpmm = interp3(52.0, 46.0, 39.0);
 
         // Aperture scaling relative to f/5.6 optimum working aperture
         double ap_factor = std::clamp(std::pow(5.6 / std::max(2.0, f_number), 0.95), 0.70, 2.1);
@@ -586,20 +673,28 @@ static int parse_lens_type(const std::string& s) {
     if (s == "componon" || s == "apo-componon") return LENS_COMPONON;
     if (s == "fujinon" || s == "fujinon-ex") return LENS_FUJINON;
     if (s == "rokkor" || s == "ce-rokkor") return LENS_ROKKOR;
+    if (s == "vega11u" || s == "vega-11u") return LENS_VEGA11U;
+    if (s == "vega5u" || s == "vega-5u") return LENS_VEGA5U;
+    if (s == "czjtessar" || s == "czj-tessar") return LENS_CZJTESSAR;
+    if (s == "meogon" || s == "meogon-s") return LENS_MEOGON;
     return LENS_APO;
 }
 
 static const char* lens_name(int t) {
     switch (t) {
-        case LENS_ULTRON:   return "Zenitar-M/Ultron";
-        case LENS_VOLNA9:   return "Volna-9 Macro";
-        case LENS_TESSAR:   return "Tessar";
-        case LENS_CLASSIC:  return "Classic Double-Gauss";
-        case LENS_FOCOTAR2: return "Leitz Focotar-2";
-        case LENS_COMPONON: return "Schneider APO-Componon HM";
-        case LENS_FUJINON:  return "Fujinon-EX EBC";
-        case LENS_ROKKOR:   return "Minolta C.E. Rokkor-X";
-        default:            return "Modern APO";
+        case LENS_ULTRON:    return "Zenitar-M/Ultron";
+        case LENS_VOLNA9:    return "Volna-9 Macro";
+        case LENS_TESSAR:    return "Tessar";
+        case LENS_CLASSIC:   return "Classic Double-Gauss";
+        case LENS_FOCOTAR2:  return "Leitz Focotar-2";
+        case LENS_COMPONON:  return "Schneider APO-Componon HM";
+        case LENS_FUJINON:   return "Fujinon-EX EBC";
+        case LENS_ROKKOR:    return "Minolta C.E. Rokkor-X";
+        case LENS_VEGA11U:   return "Vega-11U";
+        case LENS_VEGA5U:    return "Vega-5U 105mm";
+        case LENS_CZJTESSAR: return "Carl Zeiss Jena Tessar T";
+        case LENS_MEOGON:    return "Meopta Meogon-S";
+        default:             return "Modern APO";
     }
 }
 
@@ -609,7 +704,7 @@ static void print_usage(const char* prog) {
         "  --film-mm <36.0>         Film frame width in mm\n"
         "  --print-mm <457.2>       Print width in mm\n"
         "  --fstop <5.6>            Enlarger lens aperture\n"
-        "  --lens <apo|componon|focotar2|fujinon|rokkor|volna9|ultron|tessar|classic>\n"
+        "  --lens <apo|componon|focotar2|meogon|fujinon|rokkor|vega11u|vega5u|volna9|ultron|czjtessar|tessar|classic>\n"
         "  --scatter <0.22>         Paper subsurface scattering weight (0..1)\n"
         "  --scatter-radius <1.0>   Paper scattering length scale (0.2..3.0)\n"
         "  --wavelength-sep <1.0>   R/G/B wavelength penetration separation (0..2)\n"

@@ -9,6 +9,10 @@ Physical optical enlarger and high-grade photographic paper subsurface scatterin
   - **Leitz Focotar-2 50mm f/4.5 (5-element 4-group)**: Classic Leica darkroom enlarger legend with high micro-contrast & tonal separation (**52 / 47 / 40 lp/mm** class).
   - **Fujinon-EX 50mm f/2.8 EBC (6-element 4-group)**: 11-layer EBC coating for ultra-low veiling glare and clean RA-4 color separation (**50 / 45 / 39 lp/mm** class).
   - **Minolta C.E. Rokkor-X 50mm f/2.8 (6-element 4-group)**: Achromatic coating with smooth color rendition and flat-field uniformity (**49 / 44 / 37 lp/mm** class).
+  - **Meopta Meogon-S 50mm f/2.8 (Czechoslovakia, 6-element 4-group)**: Eastern Bloc pro darkroom flagship (**52 / 46 / 39 lp/mm** class).
+  - **Vega-11U 50mm f/2.8 (USSR, 5-element 4-group)**: Soviet 35mm enlarger flagship, GOST calibrated (**50 / 41 / 32 lp/mm**).
+  - **Vega-5U 105mm f/4 (USSR, 5-element 4-group)**: Medium-format enlarger with uniform 35mm/6x6 field (**45 / 40 / 35 lp/mm**).
+  - **Carl Zeiss Jena Tessar 50mm f/3.5 T (GDR, 4-element 3-group)**: East German T-coated enlarger Tessar (**47 / 34 / 26 lp/mm** class).
   - **Zenitar-M 50mm f/1.7 (Ultron 6-element 5-group)**: KMZ GOST passport calibrated (**43 / 33 / 24 lp/mm** center/mid/edge), asymmetric modified Ultron with STK3/TF3 dispersion.
   - **Volna-9 50mm f/2.8 Macro (6-element 5-group)**: LZOS GOST passport calibrated (**42 / 36 / 30 lp/mm**, 71.4% edge retention), flat-field lanthanum macro prescription.
   - **Tessar / Industar-50U 50mm f/3.5 (4-element 3-group)**: GOST optical bench calibrated (**43 / 27 / 22 lp/mm**), punchy central contrast with classic off-axis astigmatism.
