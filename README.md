@@ -2,6 +2,8 @@
 
 Physical optical enlarger and high-grade photographic paper subsurface scattering simulator with a GTK3 GUI.
 
+![digiFilmLab GUI Screenshot](docs/screenshot.png)
+
 ## Optical Physics Model
 - **Enlarger Lens Prescriptions (3D Snell's Law Ray-Tracing + Official Manufacturer MTF/GOST Calibration)**:
   - **Modern APO 50mm f/2.8**: Rodenstock Apo-Rodagon-N 10x MTF class, diffraction-limited (`J1` Bessel Airy disk at Fraunhofer `C/d/F` wavelengths).
