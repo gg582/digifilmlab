@@ -55,6 +55,7 @@ struct Params {
     double paper_shoulder  = 0.08;
     double paper_toe       = 0.00;
     double paper_rgb[3]    = {1.0, 1.0, 1.0};
+    double paper_lpmm      = 72.0;    // Print-plane paper resolution ceiling (lp/mm at MTF 10%)
     // Darkroom ambient physics (temperature, relative humidity, barometric pressure, enlarger head)
     double temp_c          = 20.0;    // Darkroom temperature in Celsius (10..35, standard 20C)
     double humidity_pct    = 50.0;    // Relative humidity % (15..90, affects gelatin/paper swelling)
@@ -771,6 +772,7 @@ int main(int argc, char** argv) {
         else if (a == "--paper-gamma") p.paper_gamma = std::clamp(std::stod(next()), 0.75, 1.35);
         else if (a == "--paper-shoulder") p.paper_shoulder = std::clamp(std::stod(next()), 0.0, 0.35);
         else if (a == "--paper-toe") p.paper_toe = std::clamp(std::stod(next()), 0.0, 0.04);
+        else if (a == "--paper-lpmm") p.paper_lpmm = std::clamp(std::stod(next()), 15.0, 150.0);
         else if (a == "--paper-rgb") {
             std::string v = next();
             double r = 1.0, g = 1.0, b = 1.0;
@@ -1000,7 +1002,21 @@ int main(int argc, char** argv) {
         }
     }
 
-    // 5. Stage 2 Optics: High-grade Paper Subsurface Scattering (TiO2 / Baryta Fiber Base)
+    // 5. Stage 2 Optics: Paper Resolution Ceiling (MTF cutoff at paper_lpmm on print plane)
+    //    sigma_paper_mm = sqrt(ln(10) / (2 * pi^2)) / paper_lpmm ~= 0.3415 / paper_lpmm
+    if (p.paper_lpmm > 0.0 && p.paper_lpmm < 149.0) {
+        double sigma_paper_mm = 0.3415 / p.paper_lpmm;
+        double sigma_paper_px = (sigma_paper_mm / px_pitch_print_mm) * std::sqrt(rh_swell);
+        if (sigma_paper_px >= 0.25) {
+            for (int c = 0; c < 3; ++c) {
+                std::vector<float> limited;
+                separable_exp_blur(opt[c], limited, W, H, sigma_paper_px);
+                opt[c].swap(limited);
+            }
+        }
+    }
+
+    // 5b. Stage 2b Optics: High-grade Paper Subsurface Scattering (TiO2 / Baryta Fiber Base)
     // Calibrated for pro photographic papers (>92% direct reflection preserved, crisp micro-detail)
     if (p.paper_scatter > 0.001) {
         const double wlen_mult[3] = {

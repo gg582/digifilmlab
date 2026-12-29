@@ -266,6 +266,7 @@ class DigiFilmLabWindow(Gtk.Window):
         self.sld_dmax = self._add_slider(ctrl, "Paper D-max", 1.90, 2.40, 0.01, 2.28)
         self.sld_pgamma = self._add_slider(ctrl, "Paper Emulsion Gamma", 0.80, 1.25, 0.01, 1.02)
         self.sld_pshoulder = self._add_slider(ctrl, "Paper Highlight Shoulder", 0.00, 0.30, 0.01, 0.06)
+        self.sld_plpmm = self._add_slider(ctrl, "Paper Resolution Limit (lp/mm)", 20.0, 100.0, 1.0, 72.0)
 
         if self.lens_profiles:
             self._apply_lens_dict(self.lens_profiles[0][1])
@@ -345,6 +346,7 @@ class DigiFilmLabWindow(Gtk.Window):
         self.sld_dmax.set_value(float(p.get("dmax", 2.28)))
         self.sld_pgamma.set_value(float(p.get("paper_gamma", 1.00)))
         self.sld_pshoulder.set_value(float(p.get("paper_shoulder", 0.06)))
+        self.sld_plpmm.set_value(float(p.get("paper_lpmm", 72.0)))
 
     def _apply_climate_dict(self, c):
         self.active_climate = dict(c)
@@ -462,6 +464,7 @@ class DigiFilmLabWindow(Gtk.Window):
                 "dmax": round(self.sld_dmax.get_value(), 4),
                 "paper_gamma": round(self.sld_pgamma.get_value(), 4),
                 "paper_shoulder": round(self.sld_pshoulder.get_value(), 4),
+                "paper_lpmm": round(self.sld_plpmm.get_value(), 1),
                 "paper_toe": self.active_paper.get("paper_toe", 0.0),
                 "paper_rgb": self.active_paper.get("paper_rgb", [1.0, 1.0, 1.0]),
             },
@@ -553,6 +556,7 @@ class DigiFilmLabWindow(Gtk.Window):
             "dmax": round(self.sld_dmax.get_value(), 4),
             "paper_gamma": round(self.sld_pgamma.get_value(), 4),
             "paper_shoulder": round(self.sld_pshoulder.get_value(), 4),
+            "paper_lpmm": round(self.sld_plpmm.get_value(), 1),
             "paper_toe": self.active_paper.get("paper_toe", 0.0),
             "paper_rgb": self.active_paper.get("paper_rgb", [1.0, 1.0, 1.0]),
         }
@@ -591,6 +595,7 @@ class DigiFilmLabWindow(Gtk.Window):
             "--dmax", f"{self.sld_dmax.get_value():.4f}",
             "--paper-gamma", f"{self.sld_pgamma.get_value():.4f}",
             "--paper-shoulder", f"{self.sld_pshoulder.get_value():.4f}",
+            "--paper-lpmm", f"{self.sld_plpmm.get_value():.1f}",
             "--paper-toe", str(pp.get("paper_toe", 0.0)),
             "--glass-tint", "1" if self.chk_glass_tint.get_active() else "0",
             "--temp-c", f"{self.sld_temp.get_value():.2f}",
