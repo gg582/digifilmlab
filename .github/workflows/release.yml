@@ -10,12 +10,22 @@ on:
         description: 'Release tag name (e.g. v1.0.0)'
         required: false
         default: 'v1.0.0'
+      targets:
+        description: 'Which targets to build (all, macos, missing)'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - macos
+          - missing
 
 permissions:
   contents: write
 
 jobs:
   linux-appimage:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.targets == 'all' }}
     strategy:
       fail-fast: false
       matrix:
@@ -116,28 +126,11 @@ jobs:
           path: digiFilmLab-*.AppImage
 
   windows-exe:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.targets == 'all' || inputs.targets == 'missing' }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arch: amd64
-            runner: windows-latest
-            msystem: UCRT64
-            pkg_prefix: mingw-w64-ucrt-x86_64
-            cxx: g++
-            omp_flag: -fopenmp
-          - arch: i386
-            runner: windows-latest
-            msystem: MINGW32
-            pkg_prefix: mingw-w64-i686
-            cxx: g++
-            omp_flag: -fopenmp
-          - arch: arm64
-            runner: windows-11-arm
-            msystem: CLANGARM64
-            pkg_prefix: mingw-w64-clang-aarch64
-            cxx: clang++
-            omp_flag: -fopenmp
+        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.targets == 'missing' && '[{"arch":"arm64","runner":"windows-11-arm","msystem":"CLANGARM64","pkg_prefix":"mingw-w64-clang-aarch64","cxx":"clang++","omp_flag":"-fopenmp"}]' || '[{"arch":"amd64","runner":"windows-latest","msystem":"UCRT64","pkg_prefix":"mingw-w64-ucrt-x86_64","cxx":"g++","omp_flag":"-fopenmp"},{"arch":"i386","runner":"windows-latest","msystem":"MINGW32","pkg_prefix":"mingw-w64-i686","cxx":"g++","omp_flag":"-fopenmp"},{"arch":"arm64","runner":"windows-11-arm","msystem":"CLANGARM64","pkg_prefix":"mingw-w64-clang-aarch64","cxx":"clang++","omp_flag":"-fopenmp"}]') }}
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -304,6 +297,7 @@ jobs:
           path: digiFilmLab-*.dmg
 
   release:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.targets == 'all' }}
     needs: [linux-appimage, windows-exe, macos-dmg]
     runs-on: ubuntu-24.04
     steps:

@@ -536,6 +536,27 @@ static void separable_exp_blur(const std::vector<float>& src, std::vector<float>
     }
 }
 
+// Portable Bessel J1(x) (Abramowitz & Stegun 9.4.4 / 9.4.6, |err| < 4e-8)
+// Avoids std::cyl_bessel_j which is absent in Apple Clang / LLVM libc++.
+static inline double bessel_j1(double x) {
+    double ax = std::fabs(x);
+    double res;
+    if (ax <= 3.0) {
+        double t = ax / 3.0;
+        double t2 = t * t;
+        res = ax * (0.5 + t2 * (-0.56249985 + t2 * (0.21093573 + t2 * (-0.03954289
+              + t2 * (0.00443319 + t2 * (-0.00031761 + t2 * 0.00001109))))));
+    } else {
+        double t = 3.0 / ax;
+        double f1 = 0.79788456 + t * (0.00000156 + t * (0.01659667 + t * (0.00017105
+                    + t * (-0.00249511 + t * (0.00113653 - t * 0.00020033)))));
+        double th1 = ax - 2.35619449 + t * (0.12499612 + t * (0.00005650 + t * (-0.00637879
+                     + t * (0.00074348 + t * (0.00079824 - t * 0.00029166)))));
+        res = f1 * std::cos(th1) / std::sqrt(ax);
+    }
+    return (x < 0.0) ? -res : res;
+}
+
 // Build exact 2D PSF for (lens_type, field_mm, lambda_um):
 //   - APO: exact J1 Airy disk + short-range emulsion
 //   - Ultron / Volna-9 / Tessar / Classic: 3D Snell ray-traced spot diagram convolved with Airy disk + emulsion
@@ -565,7 +586,7 @@ static std::vector<float> build_lens_psf(int lens_type, const std::vector<Surfac
                         double r_px = std::sqrt(dx * dx + dy * dy);
                         double r_mm = r_px * px_pitch_print_mm;
                         double x = PI * r_mm / (lambda_mm * N_eff);
-                        double airy = (x < 1e-7) ? 1.0 : std::pow(2.0 * std::cyl_bessel_j(1, x) / x, 2.0);
+                        double airy = (x < 1e-7) ? 1.0 : std::pow(2.0 * bessel_j1(x) / x, 2.0);
                         double emul = 0.025 * std::exp(-r_px / std::max(0.12, emul_px));
                         val += (airy + emul);
                     }
@@ -672,7 +693,7 @@ static std::vector<float> build_lens_psf(int lens_type, const std::vector<Surfac
                     double r_px = std::sqrt(dx * dx + dy * dy);
                     double r_mm = r_px * px_pitch_print_mm;
                     double x = PI * r_mm / (lambda_mm * N_eff);
-                    double airy = (x < 1e-7) ? 1.0 : std::pow(2.0 * std::cyl_bessel_j(1, x) / x, 2.0);
+                    double airy = (x < 1e-7) ? 1.0 : std::pow(2.0 * bessel_j1(x) / x, 2.0);
                     double emul = 0.020 * std::exp(-r_px / std::max(0.12, emul_px));
                     acc[(ky + rad) * sz + (kx + rad)] += (airy + emul);
                 }
