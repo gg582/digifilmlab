@@ -33,9 +33,13 @@ PRINT_SIZES = [
 ]
 
 LENS_MODELS = [
-    ("Modern APO 50mm f/2.8 (Diffraction-Limited)", "apo"),
-    ("Zenitar-M 50mm f/1.7 (Ultron 6e/5g)", "ultron"),
+    ("Modern APO 50mm f/2.8 (Apo-Rodagon-N)", "apo"),
+    ("Schneider APO-Componon HM 45mm f/4 (6e/4g)", "componon"),
+    ("Leitz Focotar-2 50mm f/4.5 (5e/4g)", "focotar2"),
+    ("Fujinon-EX 50mm f/2.8 EBC (6e/4g)", "fujinon"),
+    ("Minolta C.E. Rokkor-X 50mm f/2.8 (6e/4g)", "rokkor"),
     ("Volna-9 50mm f/2.8 Macro (Flat-Field 6e/5g)", "volna9"),
+    ("Zenitar-M 50mm f/1.7 (Ultron 6e/5g)", "ultron"),
     ("Tessar / Industar-50U 50mm f/3.5 (4e/3g)", "tessar"),
     ("Classic 1970s Double-Gauss 50mm (6e/4g)", "classic"),
 ]

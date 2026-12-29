@@ -21,11 +21,15 @@
 static constexpr double PI = 3.14159265358979323846;
 
 enum LensType {
-    LENS_APO     = 0,
-    LENS_ULTRON  = 1,
-    LENS_VOLNA9  = 2,
-    LENS_TESSAR  = 3,
-    LENS_CLASSIC = 4,
+    LENS_APO      = 0,
+    LENS_ULTRON   = 1,
+    LENS_VOLNA9   = 2,
+    LENS_TESSAR   = 3,
+    LENS_CLASSIC  = 4,
+    LENS_FOCOTAR2 = 5,
+    LENS_COMPONON = 6,
+    LENS_FUJINON  = 7,
+    LENS_ROKKOR   = 8,
 };
 
 struct Params {
@@ -146,6 +150,86 @@ static std::vector<Surface> build_lens_prescription(int lens_type, double f_numb
             { -120.0,  1.50,  8.8, BK7,  false }, // E3+E4: Rear cemented Tessar doublet
             {  16.10,  4.10,  9.8, SK16, false },
             { -23.95,  0.00, 10.4, AIR,  false },
+        };
+    }
+
+    if (lens_type == LENS_FOCOTAR2) {
+        // Leitz Focotar-2 50mm f/4.5 (5-element 4-group asymmetric darkroom legend)
+        // Fewer air-glass surfaces -> exceptional micro-contrast & tonal separation
+        geo_scale = 0.035;
+        glare_coeff = 0.0008;
+        return {
+            {  28.40,  4.10, 12.2, STK9, false }, // E1: Front lanthanum crown
+            {  92.00,  0.40, 11.8, AIR,  false },
+            {  18.20,  4.80, 10.6, SK16, false }, // E2: Positive meniscus
+            {  44.50,  2.80,  9.4, AIR,  false },
+            {   0.00,  3.20, stop_r, AIR, true }, // Iris stop
+            { -15.40,  1.80,  9.2, F2,   false }, // E3+E4: Rear cemented doublet
+            {  72.00,  5.10, 10.8, STK9, false },
+            { -21.20,  0.45, 11.6, AIR,  false },
+            {  86.00,  3.80, 12.4, SK16, false }, // E5: Rear field-flattening crown
+            { -33.80,  0.00, 12.6, AIR,  false },
+        };
+    }
+
+    if (lens_type == LENS_COMPONON) {
+        // Schneider APO-Componon HM 45mm f/4 (6-element 4-group High-Modulation APO)
+        // Low-dispersion crown + ultra-flat field for large 12R-20R prints
+        Glass FK51 = Glass::from_nd_vd(1.48656, 84.47); // Fluorite/ED low-dispersion glass
+        geo_scale = 0.025;
+        glare_coeff = 0.0006;
+        return {
+            {  27.20,  3.90, 13.0, FK51, false },
+            {  88.00,  0.25, 12.6, AIR,  false },
+            {  17.80,  5.00, 11.2, STK9, false },
+            { -76.00,  1.65, 10.0, F2,   false },
+            {  12.10,  4.80,  8.8, AIR,  false },
+            {   0.00,  4.80, stop_r, AIR, true },
+            { -12.20,  1.65,  8.8, F2,   false },
+            {  74.00,  5.00, 10.2, STK9, false },
+            { -18.00,  0.25, 11.4, AIR,  false },
+            { -86.00,  3.90, 12.6, FK51, false },
+            { -27.50,  0.00, 13.0, AIR,  false },
+        };
+    }
+
+    if (lens_type == LENS_FUJINON) {
+        // Fujinon-EX 50mm f/2.8 EBC (6-element 4-group, 11-layer Electron Beam Coating)
+        // Ultra-low veiling glare for transparent shadows & clean RA-4 color separation
+        geo_scale = 0.038;
+        glare_coeff = 0.0004;
+        return {
+            {  30.10,  4.15, 14.2, STK3, false },
+            {  96.00,  0.28, 13.8, AIR,  false },
+            {  19.20,  5.50, 12.0, STK9, false },
+            { -82.00,  1.75, 10.8, F2,   false },
+            {  12.95,  5.25,  9.4, AIR,  false },
+            {   0.00,  5.25, stop_r, AIR, true },
+            { -13.05,  1.75,  9.4, F2,   false },
+            {  80.00,  5.50, 11.0, STK9, false },
+            { -19.40,  0.28, 12.2, AIR,  false },
+            { -94.00,  4.15, 13.8, STK3, false },
+            { -30.40,  0.00, 14.2, AIR,  false },
+        };
+    }
+
+    if (lens_type == LENS_ROKKOR) {
+        // Minolta C.E. Rokkor-X 50mm f/2.8 (6-element 4-group Achromatic Coating)
+        // Smooth color rendition & uniform flat-field performance at f/5.6
+        geo_scale = 0.040;
+        glare_coeff = 0.0011;
+        return {
+            {  30.40,  4.25, 14.2, SK16, false },
+            {  97.00,  0.30, 13.8, AIR,  false },
+            {  19.40,  5.55, 12.1, STK3, false },
+            { -84.00,  1.80, 10.9, F2,   false },
+            {  13.05,  5.35,  9.5, AIR,  false },
+            {   0.00,  5.35, stop_r, AIR, true },
+            { -13.15,  1.80,  9.5, F2,   false },
+            {  81.00,  5.55, 11.1, STK3, false },
+            { -19.60,  0.30, 12.3, AIR,  false },
+            { -94.50,  4.25, 13.8, SK16, false },
+            { -30.80,  0.00, 14.2, AIR,  false },
         };
     }
 
@@ -429,10 +513,14 @@ static std::vector<float> build_lens_psf(int lens_type, const std::vector<Surfac
         };
 
         double gost_lpmm = 42.0;
-        if (lens_type == LENS_VOLNA9)       gost_lpmm = interp3(42.0, 36.0, 30.0);
-        else if (lens_type == LENS_ULTRON)  gost_lpmm = interp3(43.0, 33.0, 24.0);
-        else if (lens_type == LENS_TESSAR)  gost_lpmm = interp3(43.0, 27.0, 22.0);
-        else if (lens_type == LENS_CLASSIC) gost_lpmm = interp3(48.0, 42.0, 35.0);
+        if (lens_type == LENS_VOLNA9)        gost_lpmm = interp3(42.0, 36.0, 30.0);
+        else if (lens_type == LENS_ULTRON)   gost_lpmm = interp3(43.0, 33.0, 24.0);
+        else if (lens_type == LENS_TESSAR)   gost_lpmm = interp3(43.0, 27.0, 22.0);
+        else if (lens_type == LENS_CLASSIC)  gost_lpmm = interp3(48.0, 42.0, 35.0);
+        else if (lens_type == LENS_FOCOTAR2) gost_lpmm = interp3(52.0, 47.0, 40.0);
+        else if (lens_type == LENS_COMPONON) gost_lpmm = interp3(58.0, 54.0, 49.0);
+        else if (lens_type == LENS_FUJINON)  gost_lpmm = interp3(50.0, 45.0, 39.0);
+        else if (lens_type == LENS_ROKKOR)   gost_lpmm = interp3(49.0, 44.0, 37.0);
 
         // Aperture scaling relative to f/5.6 optimum working aperture
         double ap_factor = std::clamp(std::pow(5.6 / std::max(2.0, f_number), 0.95), 0.70, 2.1);
@@ -485,16 +573,24 @@ static int parse_lens_type(const std::string& s) {
     if (s == "volna9" || s == "volna-9") return LENS_VOLNA9;
     if (s == "tessar" || s == "industar") return LENS_TESSAR;
     if (s == "classic") return LENS_CLASSIC;
+    if (s == "focotar2" || s == "focotar") return LENS_FOCOTAR2;
+    if (s == "componon" || s == "apo-componon") return LENS_COMPONON;
+    if (s == "fujinon" || s == "fujinon-ex") return LENS_FUJINON;
+    if (s == "rokkor" || s == "ce-rokkor") return LENS_ROKKOR;
     return LENS_APO;
 }
 
 static const char* lens_name(int t) {
     switch (t) {
-        case LENS_ULTRON:  return "Zenitar-M/Ultron";
-        case LENS_VOLNA9:  return "Volna-9 Macro";
-        case LENS_TESSAR:  return "Tessar";
-        case LENS_CLASSIC: return "Classic Double-Gauss";
-        default:           return "Modern APO";
+        case LENS_ULTRON:   return "Zenitar-M/Ultron";
+        case LENS_VOLNA9:   return "Volna-9 Macro";
+        case LENS_TESSAR:   return "Tessar";
+        case LENS_CLASSIC:  return "Classic Double-Gauss";
+        case LENS_FOCOTAR2: return "Leitz Focotar-2";
+        case LENS_COMPONON: return "Schneider APO-Componon HM";
+        case LENS_FUJINON:  return "Fujinon-EX EBC";
+        case LENS_ROKKOR:   return "Minolta C.E. Rokkor-X";
+        default:            return "Modern APO";
     }
 }
 
@@ -504,7 +600,7 @@ static void print_usage(const char* prog) {
         "  --film-mm <36.0>         Film frame width in mm\n"
         "  --print-mm <457.2>       Print width in mm\n"
         "  --fstop <5.6>            Enlarger lens aperture\n"
-        "  --lens <apo|ultron|volna9|tessar|classic>\n"
+        "  --lens <apo|componon|focotar2|fujinon|rokkor|volna9|ultron|tessar|classic>\n"
         "  --scatter <0.22>         Paper subsurface scattering weight (0..1)\n"
         "  --scatter-radius <1.0>   Paper scattering length scale (0.2..3.0)\n"
         "  --wavelength-sep <1.0>   R/G/B wavelength penetration separation (0..2)\n"
