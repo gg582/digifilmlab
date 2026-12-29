@@ -65,6 +65,8 @@ struct Params {
     bool   manual_exposure = false;   // false = auto-compensate time for f-stop (0 EV)
     double exposure_sec    = 10.0;    // Enlarger timer duration in seconds (0.5 .. 180.0)
     bool   reciprocity     = true;    // Schwarzschild reciprocity law failure at long exposures
+    // Enlarger Color Head RGB CC Filter (-30 .. +30 CC optical density units, 0 = neutral)
+    double filter_cc[3]    = {0.0, 0.0, 0.0};
     // Optional JSON lens-profile overrides (< 0 means use built-in lens defaults)
     double lpmm_center     = -1.0;
     double lpmm_mid        = -1.0;
@@ -791,6 +793,15 @@ int main(int argc, char** argv) {
         else if (a == "--manual-exposure") p.manual_exposure = (next() != "0");
         else if (a == "--exposure-sec") p.exposure_sec = std::clamp(std::stod(next()), 0.5, 180.0);
         else if (a == "--reciprocity") p.reciprocity = (next() != "0");
+        else if (a == "--filter-cc") {
+            std::string v = next();
+            double r = 0.0, g = 0.0, b = 0.0;
+            if (std::sscanf(v.c_str(), "%lf,%lf,%lf", &r, &g, &b) == 3) {
+                p.filter_cc[0] = std::clamp(r, -50.0, 50.0);
+                p.filter_cc[1] = std::clamp(g, -50.0, 50.0);
+                p.filter_cc[2] = std::clamp(b, -50.0, 50.0);
+            }
+        }
         else if (a == "--preview-w") p.preview_max_w = std::stoi(next());
         else if (a == "--quality") p.jpeg_quality = std::clamp(std::stoi(next()), 50, 100);
     }
@@ -1076,10 +1087,16 @@ int main(int argc, char** argv) {
 
     float eff_gamma = float(p.paper_gamma * callier_gamma * rec_gamma_boost * (1.0 + 0.0035 * dT));
     double dmax_eff = std::clamp(p.dmax + 0.004 * dT, 1.80, 2.45);
+    // Physical CC filter optical density gain: 10^(CC / 100) in Linear Light
+    double cc_gain[3] = {
+        std::pow(10.0, p.filter_cc[0] / 100.0),
+        std::pow(10.0, p.filter_cc[1] / 100.0),
+        std::pow(10.0, p.filter_cc[2] / 100.0)
+    };
     float total_rgb[3] = {
-        float(p.paper_rgb[0] * (1.0 + 0.0008 * dT) * exp_mult[0]),
-        float(p.paper_rgb[1] * exp_mult[1]),
-        float(p.paper_rgb[2] * (1.0 - 0.0005 * dT) * exp_mult[2])
+        float(p.paper_rgb[0] * (1.0 + 0.0008 * dT) * exp_mult[0] * cc_gain[0]),
+        float(p.paper_rgb[1] * exp_mult[1] * cc_gain[1]),
+        float(p.paper_rgb[2] * (1.0 - 0.0005 * dT) * exp_mult[2] * cc_gain[2])
     };
     float sh = float(p.paper_shoulder);
     float toe = float(p.paper_toe);

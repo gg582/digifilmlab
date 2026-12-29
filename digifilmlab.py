@@ -246,6 +246,22 @@ class DigiFilmLabWindow(Gtk.Window):
 
         ctrl.pack_start(exp_expander, False, False, 2)
 
+        # --- Enlarger Color Head RGB Filter (CC Density Units) ---
+        flt_expander = Gtk.Expander(label="Color Head RGB Filter (CC)")
+        flt_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        flt_box.set_border_width(6)
+        flt_expander.add(flt_box)
+
+        self.sld_cc_r = self._add_slider(flt_box, "Red Filter (CC)", -30.0, 30.0, 0.5, 0.0)
+        self.sld_cc_g = self._add_slider(flt_box, "Green Filter (CC)", -30.0, 30.0, 0.5, 0.0)
+        self.sld_cc_b = self._add_slider(flt_box, "Blue Filter (CC)", -30.0, 30.0, 0.5, 0.0)
+
+        btn_reset_cc = Gtk.Button(label="Reset RGB Filter (0 / 0 / 0)")
+        btn_reset_cc.connect("clicked", self._on_reset_rgb_filter)
+        flt_box.pack_start(btn_reset_cc, False, False, 2)
+
+        ctrl.pack_start(flt_expander, False, False, 2)
+
         ctrl.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 3)
 
         # --- Regional Climate & Darkroom Ambient Physics (T, RH, P, Head) ---
@@ -419,6 +435,10 @@ class DigiFilmLabWindow(Gtk.Window):
             self.sld_exp_sec.set_value(float(m["exposure_sec"]))
         if "reciprocity" in m:
             self.chk_reciprocity.set_active(bool(m["reciprocity"]))
+        if "filter_cc" in m and isinstance(m["filter_cc"], list) and len(m["filter_cc"]) == 3:
+            self.sld_cc_r.set_value(float(m["filter_cc"][0]))
+            self.sld_cc_g.set_value(float(m["filter_cc"][1]))
+            self.sld_cc_b.set_value(float(m["filter_cc"][2]))
         self._on_exposure_ctrl_changed()
         self.status_bar.set_text(f"Applied metaprofile: {m.get('name', 'Custom')}")
 
@@ -430,6 +450,11 @@ class DigiFilmLabWindow(Gtk.Window):
         delta_ev = math.log2(max(0.01, cur_sec / std_sec))
         mode = "Manual" if self.chk_manual_exp.get_active() else "Auto (0 EV)"
         self.lbl_exp_info.set_text(f"Std @ f/{fstop:.1f}: {std_sec:.1f}s | {mode} ({delta_ev:+.2f} EV)")
+
+    def _on_reset_rgb_filter(self, _btn):
+        self.sld_cc_r.set_value(0.0)
+        self.sld_cc_g.set_value(0.0)
+        self.sld_cc_b.set_value(0.0)
 
     def _on_sync_std_time(self, _btn):
         fstop = APERTURES[self.cmb_fstop.get_active()]
@@ -513,6 +538,11 @@ class DigiFilmLabWindow(Gtk.Window):
             "manual_exposure": self.chk_manual_exp.get_active(),
             "exposure_sec": round(self.sld_exp_sec.get_value(), 1),
             "reciprocity": self.chk_reciprocity.get_active(),
+            "filter_cc": [
+                round(self.sld_cc_r.get_value(), 2),
+                round(self.sld_cc_g.get_value(), 2),
+                round(self.sld_cc_b.get_value(), 2),
+            ],
             "paper_overrides": {
                 "scatter": round(self.sld_scatter.get_value(), 4),
                 "scatter_radius": round(self.sld_radius.get_value(), 4),
@@ -663,6 +693,7 @@ class DigiFilmLabWindow(Gtk.Window):
             "--manual-exposure", "1" if self.chk_manual_exp.get_active() else "0",
             "--exposure-sec", f"{self.sld_exp_sec.get_value():.2f}",
             "--reciprocity", "1" if self.chk_reciprocity.get_active() else "0",
+            "--filter-cc", f"{self.sld_cc_r.get_value():.2f},{self.sld_cc_g.get_value():.2f},{self.sld_cc_b.get_value():.2f}",
             "--preview-w", str(preview_w),
             "--quality", "96",
         ]
