@@ -304,6 +304,10 @@ class DigiFilmLabWindow(Gtk.Window):
 
         ctrl.pack_start(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL), False, False, 6)
 
+        self.btn_render_nosave = Gtk.Button(label="Render Full-Res (No Save)")
+        self.btn_render_nosave.connect("clicked", lambda *_: self.render_fullres_nosave())
+        ctrl.pack_start(self.btn_render_nosave, False, False, 0)
+
         self.btn_save = Gtk.Button(label="Render & Save Full-Res Print...")
         self.btn_save.connect("clicked", self._on_save_clicked)
         ctrl.pack_start(self.btn_save, False, False, 0)
@@ -677,7 +681,7 @@ class DigiFilmLabWindow(Gtk.Window):
 
     def _set_busy(self, busy, msg):
         self.busy = busy
-        for w in (self.btn_preview, self.btn_save, self.btn_wall):
+        for w in (self.btn_preview, self.btn_render_nosave, self.btn_save, self.btn_wall):
             if w is not None:
                 w.set_sensitive(not busy)
         self.status_bar.set_text(msg)
@@ -714,6 +718,33 @@ class DigiFilmLabWindow(Gtk.Window):
                 GLib.idle_add(self._on_preview_ready, None, None, str(exc))
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def render_fullres_nosave(self):
+        if not self.prepared_jpg or self.busy:
+            return
+        self._set_busy(True, "Rendering full-resolution optical print (no save)...")
+
+        def worker():
+            try:
+                full_tmp = os.path.join(self.tmp_dir, "fullres_preview.jpg")
+                cmd = self._collect_args(full_tmp, preview_w=0)
+                subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                pix_proc = GdkPixbuf.Pixbuf.new_from_file(full_tmp)
+                pix_orig = GdkPixbuf.Pixbuf.new_from_file(self.prepared_jpg)
+                GLib.idle_add(self._on_fullres_nosave_ready, pix_orig, pix_proc, None)
+            except Exception as exc:
+                GLib.idle_add(self._on_fullres_nosave_ready, None, None, str(exc))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_fullres_nosave_ready(self, pix_orig, pix_proc, err):
+        if err:
+            self._set_busy(False, f"Error: {err}")
+            return
+        self.pixbuf_orig = pix_orig
+        self.pixbuf_proc = pix_proc
+        self._refresh_display()
+        self._set_busy(False, f"Full-res rendered in memory ({pix_proc.get_width()}x{pix_proc.get_height()}) — not saved")
 
     def _on_preview_ready(self, pix_orig, pix_proc, err):
         if err:
