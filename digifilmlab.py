@@ -34,7 +34,10 @@ PRINT_SIZES = [
 
 LENS_MODELS = [
     ("Modern APO 50mm f/2.8 (Diffraction-Limited)", "apo"),
-    ("Classic 1970s Double-Gauss 50mm", "classic"),
+    ("Zenitar-M 50mm f/1.7 (Ultron 6e/5g)", "ultron"),
+    ("Volna-9 50mm f/2.8 Macro (Flat-Field 6e/5g)", "volna9"),
+    ("Tessar / Industar-50U 50mm f/3.5 (4e/3g)", "tessar"),
+    ("Classic 1970s Double-Gauss 50mm (6e/4g)", "classic"),
 ]
 
 APERTURES = [2.8, 4.0, 5.6, 8.0, 11.0]

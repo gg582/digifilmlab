@@ -1,12 +1,12 @@
 // digiFilmLab - Physical Optical Enlarger & Paper Subsurface Scattering Engine
 // C++17 + OpenMP + libjpeg
-// Models:
-//   1. Wavelength-dependent Airy disk diffraction (Fraunhofer C=656.3nm, d=587.6nm, F=486.1nm)
-//      for Modern APO or Classic Double-Gauss enlarger lenses (35mm/MF -> 5R..20R)
-//   2. Multi-layer color paper emulsion penetration & TiO2/Baryta paper subsurface scattering
-//      (Yule-Nielsen / Kubelka-Munk optical dot gain in Linear Light space)
-//   3. Chroma-only minilab scanner dye-cloud smoothing (zero luma detail loss)
-//   4. Reflective print optical density (D-max & shoulder roll-off) with neutral paper base
+// Lens Prescriptions (3D Snell's Law Ray-Tracing + Fraunhofer C/d/F Glass Dispersion + Airy Diffraction):
+//   0: apo     - Modern Apochromatic 50mm f/2.8 (diffraction-limited, zero geometric aberration)
+//   1: ultron  - Zenitar-M 50mm f/1.7 / Modified Ultron (6-element 5-group asymmetric, crisp center + graceful edge roll-off)
+//   2: volna9  - Volna-9 50mm f/2.8 Macro (LZOS 6-element 5-group flat-field macro, uniform edge-to-edge MTF)
+//   3: tessar  - Tessar / Industar-50U 50mm f/3.5 (4-element 3-group, punchy center contrast + classic edge astigmatism)
+//   4: classic - Classic 1970s Double-Gauss 50mm f/2.8 (6-element 4-group symmetric enlarger)
+// Plus: Multi-layer color paper emulsion penetration & TiO2/Baryta paper subsurface scattering in Linear Light.
 
 #include <cmath>
 #include <cstdio>
@@ -20,22 +20,268 @@
 
 static constexpr double PI = 3.14159265358979323846;
 
+enum LensType {
+    LENS_APO     = 0,
+    LENS_ULTRON  = 1,
+    LENS_VOLNA9  = 2,
+    LENS_TESSAR  = 3,
+    LENS_CLASSIC = 4,
+};
+
 struct Params {
     std::string input_path;
     std::string output_path;
-    double film_width_mm   = 36.0;   // 35mm=36, 645=56, 6x7=70
-    double print_width_mm  = 457.2;  // 12R full-frame (18"x12") = 457.2mm
-    double f_number        = 5.6;    // Aperture f/2.8 .. f/16
-    int    lens_type       = 0;      // 0 = Modern APO, 1 = Classic Double-Gauss
-    double paper_scatter   = 0.22;   // 0.0 .. 1.0 (Paper subsurface scattering weight)
-    double scatter_radius  = 1.0;    // 0.2 .. 3.0 (Scale of paper subsurface scattering length)
-    double wavelength_sep  = 1.0;    // 0.0 .. 2.0 (R/G/B penetration depth separation)
-    double chroma_smooth   = 0.35;   // 0.0 .. 1.0 (Scanner RGB chroma-only grain neutralization)
-    double print_density   = 0.30;   // 0.0 .. 1.0 (Reflective paper D-max & highlight roll-off)
-    double dmax            = 2.20;   // Paper D-max (Glossy ~2.25, Lustre ~2.12, Baryta ~2.00)
-    int    preview_max_w   = 0;      // >0: fast downscaled preview for GUI
+    double film_width_mm   = 36.0;
+    double print_width_mm  = 457.2;
+    double f_number        = 5.6;
+    int    lens_type       = LENS_APO;
+    double paper_scatter   = 0.22;
+    double scatter_radius  = 1.0;
+    double wavelength_sep  = 1.0;
+    double chroma_smooth   = 0.35;
+    double print_density   = 0.30;
+    double dmax            = 2.20;
+    int    preview_max_w   = 0;
     int    jpeg_quality    = 96;
 };
+
+struct Vec3 {
+    double x, y, z;
+    Vec3 operator+(const Vec3& o) const { return {x + o.x, y + o.y, z + o.z}; }
+    Vec3 operator-(const Vec3& o) const { return {x - o.x, y - o.y, z - o.z}; }
+    Vec3 operator*(double s) const { return {x * s, y * s, z * s}; }
+    double dot(const Vec3& o) const { return x * o.x + y * o.y + z * o.z; }
+    double norm() const { return std::sqrt(x * x + y * y + z * z); }
+    Vec3 normalized() const { double n = norm(); return {x / n, y / n, z / n}; }
+};
+
+struct Glass {
+    double A, B;
+    static Glass from_nd_vd(double nd, double vd) {
+        if (vd <= 0.0) return {1.0, 0.0};
+        constexpr double lF = 0.48613, lC = 0.65627, ld = 0.58756;
+        double dn = (nd - 1.0) / vd;
+        double inv_diff = (1.0 / (lF * lF)) - (1.0 / (lC * lC));
+        double B = dn / inv_diff;
+        double A = nd - B / (ld * ld);
+        return {A, B};
+    }
+    double n(double lambda_um) const { return A + B / (lambda_um * lambda_um); }
+};
+
+struct Surface {
+    double R;
+    double thickness;
+    double semi_ap;
+    Glass glass;
+    bool is_stop;
+};
+
+// Build optical glass surface prescription for each classical lens family (f ~ 50mm)
+static std::vector<Surface> build_lens_prescription(int lens_type, double f_number,
+                                                    double& geo_scale, double& glare_coeff) {
+    Glass AIR  = Glass::from_nd_vd(1.0, 0.0);
+    Glass SK16 = Glass::from_nd_vd(1.62041, 60.32); // Dense barium crown (TK16 / SK16)
+    Glass STK3 = Glass::from_nd_vd(1.65940, 57.20); // Soviet lanthanum crown (STK3 / LaK)
+    Glass STK9 = Glass::from_nd_vd(1.74240, 50.30); // High-index lanthanum crown (Volna-9)
+    Glass F2   = Glass::from_nd_vd(1.62004, 36.37); // Standard flint (F2)
+    Glass TF3  = Glass::from_nd_vd(1.71720, 29.51); // Heavy flint (Zenitar-M / Ultron)
+    Glass BK7  = Glass::from_nd_vd(1.51680, 64.17); // Borosilicate crown
+
+    double stop_r = (50.0 / (2.0 * f_number)) * 0.86;
+
+    if (lens_type == LENS_ULTRON) {
+        // Zenitar-M 50mm f/1.7 (Asymmetric 6-element 5-group Modified Ultron)
+        // Separated positive-negative front air-spaced meniscus + cemented rear doublet
+        geo_scale = 0.065;
+        glare_coeff = 0.0025;
+        return {
+            {  34.20,  4.80, 15.8, STK3, false }, // E1: Front lanthanum convex
+            { 118.00,  0.35, 15.2, AIR,  false },
+            {  21.40,  5.20, 13.6, STK3, false }, // E2: Air-spaced positive meniscus
+            {  52.50,  1.25, 12.2, AIR,  false }, // Ultron air gap (key spherical correction)
+            {  58.00,  1.90, 11.4, TF3,  false }, // E3: Separate negative flint meniscus
+            {  13.85,  5.60, 10.2, AIR,  false },
+            {   0.00,  5.20, stop_r, AIR, true }, // Iris stop
+            { -14.60,  2.10, 10.4, F2,   false }, // E4+E5: Cemented rear doublet
+            {  92.00,  5.80, 12.4, STK3, false },
+            { -22.50,  0.40, 13.5, AIR,  false },
+            {  88.00,  4.40, 14.8, SK16, false }, // E6: Rear positive element
+            { -36.50,  0.00, 15.2, AIR,  false },
+        };
+    }
+
+    if (lens_type == LENS_VOLNA9) {
+        // Volna-9 50mm f/2.8 Macro (LZOS 6-element 5-group Flat-Field Planar/Macro)
+        // High-index lanthanum glasses for minimal field curvature across entire 35mm frame
+        geo_scale = 0.042;
+        glare_coeff = 0.0018;
+        return {
+            {  29.50,  4.40, 14.0, STK9, false }, // E1: Front high-index lanthanum
+            {  84.00,  0.30, 13.5, AIR,  false },
+            {  18.90,  5.40, 12.2, SK16, false }, // E2+E3: Front cemented doublet
+            { -74.00,  1.90, 11.0, F2,   false },
+            {  13.40,  5.10,  9.6, AIR,  false },
+            {   0.00,  5.10, stop_r, AIR, true }, // 6-blade star iris stop
+            { -13.60,  1.90,  9.6, F2,   false }, // E4: Air-spaced rear flint
+            {  68.00,  0.90, 10.8, AIR,  false },
+            {  76.00,  5.20, 11.8, STK9, false }, // E5: Rear lanthanum positive
+            { -20.40,  0.35, 12.6, AIR,  false },
+            { -92.00,  4.10, 13.8, SK16, false }, // E6: Rear field flattener
+            { -30.60,  0.00, 14.2, AIR,  false },
+        };
+    }
+
+    if (lens_type == LENS_TESSAR) {
+        // Classic Tessar / Industar-50U 50mm f/3.5 (4-element 3-group)
+        // Only 6 air-glass surfaces -> crisp central contrast, classic off-axis astigmatism
+        geo_scale = 0.088;
+        glare_coeff = 0.0010;
+        return {
+            {  16.28,  3.57, 10.5, SK16, false }, // E1: Front crown
+            { -275.0,  2.75, 10.0, AIR,  false },
+            { -34.57,  1.45,  8.5, F2,   false }, // E2: Central biconcave flint
+            {  15.82,  2.40,  8.2, AIR,  false },
+            {   0.00,  2.65, stop_r, AIR, true }, // Iris stop behind central flint
+            { -120.0,  1.50,  8.8, BK7,  false }, // E3+E4: Rear cemented Tessar doublet
+            {  16.10,  4.10,  9.8, SK16, false },
+            { -23.95,  0.00, 10.4, AIR,  false },
+        };
+    }
+
+    // LENS_CLASSIC: Symmetric 1970s 6-element 4-group Double-Gauss enlarger (Rodagon/El-Nikkor)
+    geo_scale = 0.055;
+    glare_coeff = 0.0020;
+    return {
+        {  30.80,  4.20, 14.5, SK16, false },
+        {  98.50,  0.30, 14.0, AIR,  false },
+        {  19.60,  5.60, 12.2, STK3, false },
+        { -85.00,  1.80, 11.0, F2,   false },
+        {  13.15,  5.40,  9.5, AIR,  false },
+        {   0.00,  5.40, stop_r, AIR, true },
+        { -13.25,  1.80,  9.5, F2,   false },
+        {  82.00,  5.60, 11.2, STK3, false },
+        { -19.80,  0.30, 12.4, AIR,  false },
+        { -95.00,  4.20, 14.0, SK16, false },
+        { -31.20,  0.00, 14.5, AIR,  false },
+    };
+}
+
+static bool trace_ray(const std::vector<Surface>& lens, double lambda_um,
+                      Vec3 pos, Vec3 dir, double z_image, double& out_x, double& out_y) {
+    double z_surf = 0.0;
+    double n_curr = 1.0;
+
+    for (size_t i = 0; i < lens.size(); ++i) {
+        const auto& s = lens[i];
+        double t_hit = 0.0;
+        if (std::abs(s.R) < 1e-6) {
+            if (std::abs(dir.z) < 1e-12) return false;
+            t_hit = (z_surf - pos.z) / dir.z;
+            if (t_hit < 0.0) return false;
+            pos = pos + dir * t_hit;
+            if (pos.x * pos.x + pos.y * pos.y > s.semi_ap * s.semi_ap) return false;
+        } else {
+            double zc = z_surf + s.R;
+            Vec3 oc{pos.x, pos.y, pos.z - zc};
+            double b = oc.dot(dir);
+            double c = oc.dot(oc) - s.R * s.R;
+            double disc = b * b - c;
+            if (disc < 0.0) return false;
+            double sd = std::sqrt(disc);
+            double t1 = -b - sd, t2 = -b + sd;
+            double z1 = pos.z + dir.z * t1, z2 = pos.z + dir.z * t2;
+            bool ok1 = (t1 > -1e-4) && ((s.R > 0) ? (z1 < zc) : (z1 > zc));
+            bool ok2 = (t2 > -1e-4) && ((s.R > 0) ? (z2 < zc) : (z2 > zc));
+            if (ok1 && ok2) t_hit = std::min(t1, t2);
+            else if (ok1) t_hit = t1;
+            else if (ok2) t_hit = t2;
+            else return false;
+
+            pos = pos + dir * t_hit;
+            if (pos.x * pos.x + pos.y * pos.y > s.semi_ap * s.semi_ap) return false;
+
+            Vec3 normal = Vec3{pos.x, pos.y, pos.z - zc}.normalized();
+            if (normal.dot(dir) > 0.0) normal = normal * -1.0;
+
+            double n_next = s.glass.n(lambda_um);
+            double eta = n_curr / n_next;
+            double cosi = -normal.dot(dir);
+            double k = 1.0 - eta * eta * (1.0 - cosi * cosi);
+            if (k < 0.0) return false;
+            dir = (dir * eta + normal * (eta * cosi - std::sqrt(k))).normalized();
+            n_curr = n_next;
+        }
+        z_surf += s.thickness;
+    }
+
+    if (std::abs(dir.z) < 1e-12) return false;
+    double t_img = (z_image - pos.z) / dir.z;
+    if (t_img < 0.0) return false;
+    Vec3 hit = pos + dir * t_img;
+    out_x = hit.x;
+    out_y = hit.y;
+    return true;
+}
+
+static void calibrate_conjugates(const std::vector<Surface>& lens, double M,
+                                 double& z_obj, double& z_img, double& true_M, double& z_stop) {
+    constexpr double ld = 0.58756;
+    z_stop = 0.0;
+    double lens_len = 0.0;
+    for (const auto& s : lens) {
+        if (s.is_stop) z_stop = lens_len;
+        lens_len += s.thickness;
+    }
+
+    double h = 0.2;
+    Vec3 pos{h, 0.0, -25.0};
+    Vec3 dir{0.0, 0.0, 1.0};
+    double x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+    bool ok1 = trace_ray(lens, ld, pos, dir, 120.0, x1, y1);
+    bool ok2 = trace_ray(lens, ld, pos, dir, 220.0, x2, y2);
+    double efl = 50.0, z_H2 = lens_len * 0.5;
+    if (ok1 && ok2 && std::abs(x2 - x1) > 1e-6) {
+        double slope = (x2 - x1) / 100.0;
+        double z_f2 = 120.0 - x1 / slope;
+        efl = std::clamp(-h / slope, 25.0, 90.0);
+        z_H2 = z_f2 - efl;
+    }
+    double z_H1 = lens_len - z_H2;
+    z_obj = z_H1 - efl * (1.0 + 1.0 / M);
+    z_img = z_H2 + efl * (1.0 + M);
+
+    double best_z = z_img, best_rms = 1e30;
+    for (int step = 0; step < 3; ++step) {
+        double span = (step == 0) ? 40.0 : (step == 1 ? 4.0 : 0.4);
+        double lo = best_z - span, hi = best_z + span;
+        for (int k = 0; k <= 40; ++k) {
+            double zt = lo + (hi - lo) * k / 40.0;
+            double sum2 = 0.0;
+            int cnt = 0;
+            for (int r = 1; r <= 6; ++r) {
+                double py = r * 0.7;
+                Vec3 p0{0.0, 0.0, z_obj};
+                Vec3 d0 = Vec3{0.0, py, z_stop - z_obj}.normalized();
+                double hx, hy;
+                if (trace_ray(lens, ld, p0, d0, zt, hx, hy)) {
+                    sum2 += hx * hx + hy * hy;
+                    cnt++;
+                }
+            }
+            if (cnt > 0 && sum2 / cnt < best_rms) {
+                best_rms = sum2 / cnt;
+                best_z = zt;
+            }
+        }
+    }
+    z_img = best_z;
+
+    double hx = 0, hy = 0;
+    Vec3 p1{0.5, 0.0, z_obj};
+    Vec3 d1 = Vec3{-0.5, 0.0, z_stop - z_obj}.normalized();
+    true_M = trace_ray(lens, ld, p1, d1, z_img, hx, hy) ? std::max(1.0, std::abs(hx) / 0.5) : M;
+}
 
 static inline float srgb_to_linear(unsigned char c) {
     float v = c / 255.0f;
@@ -48,18 +294,13 @@ static inline unsigned char linear_to_srgb(float v) {
     return (unsigned char)std::clamp(int(std::lround(s * 255.0f)), 0, 255);
 }
 
-// Fast 1D separable exponential/Gaussian subsurface scattering blur on a single plane
 static void separable_exp_blur(const std::vector<float>& src, std::vector<float>& dst,
                                int W, int H, double sigma_px) {
-    if (sigma_px < 0.25) {
-        dst = src;
-        return;
-    }
+    if (sigma_px < 0.25) { dst = src; return; }
     int rad = std::clamp(int(std::ceil(sigma_px * 3.0)), 1, 64);
     std::vector<float> k(2 * rad + 1);
     double sum = 0.0;
     for (int i = -rad; i <= rad; ++i) {
-        // Hybrid exponential-Gaussian profile matching Kubelka-Munk paper diffusion
         double r = std::abs(i) / sigma_px;
         double w = 0.65 * std::exp(-0.5 * r * r) + 0.35 * std::exp(-1.25 * r);
         k[i + rad] = float(w);
@@ -68,8 +309,6 @@ static void separable_exp_blur(const std::vector<float>& src, std::vector<float>
     for (float& v : k) v = float(v / sum);
 
     std::vector<float> tmp(size_t(W) * H);
-
-    // Horizontal pass
     #pragma omp parallel for schedule(static)
     for (int y = 0; y < H; ++y) {
         const float* row = &src[size_t(y) * W];
@@ -77,14 +316,12 @@ static void separable_exp_blur(const std::vector<float>& src, std::vector<float>
         for (int x = 0; x < W; ++x) {
             float acc = 0.0f;
             for (int i = -rad; i <= rad; ++i) {
-                int sx = std::clamp(x + i, 0, W - 1);
-                acc += row[sx] * k[i + rad];
+                acc += row[std::clamp(x + i, 0, W - 1)] * k[i + rad];
             }
             out[x] = acc;
         }
     }
 
-    // Vertical pass
     dst.resize(size_t(W) * H);
     #pragma omp parallel for schedule(static)
     for (int y = 0; y < H; ++y) {
@@ -92,73 +329,144 @@ static void separable_exp_blur(const std::vector<float>& src, std::vector<float>
         for (int x = 0; x < W; ++x) {
             float acc = 0.0f;
             for (int i = -rad; i <= rad; ++i) {
-                int sy = std::clamp(y + i, 0, H - 1);
-                acc += tmp[size_t(sy) * W + x] * k[i + rad];
+                acc += tmp[size_t(std::clamp(y + i, 0, H - 1)) * W + x] * k[i + rad];
             }
             out[x] = acc;
         }
     }
 }
 
-// Build exact 2D Airy disk diffraction + short-range emulsion PSF for a specific wavelength
-static std::vector<float> build_lens_emulsion_psf(double lambda_um, double f_number,
-                                                  double M, double px_pitch_film_mm,
-                                                  double emul_r0_print_um,
-                                                  int lens_type, int rad) {
+// Build exact 2D PSF for (lens_type, field_mm, lambda_um):
+//   - APO: exact J1 Airy disk + short-range emulsion
+//   - Ultron / Volna-9 / Tessar / Classic: 3D Snell ray-traced spot diagram convolved with Airy disk + emulsion
+static std::vector<float> build_lens_psf(int lens_type, const std::vector<Surface>& lens,
+                                         double z_obj, double z_img, double true_M, double z_stop,
+                                         double geo_scale, double lambda_um, double f_number,
+                                         double field_mm, double px_pitch_film_mm,
+                                         double emul_r0_print_um, int rad) {
     int sz = 2 * rad + 1;
     std::vector<double> acc(sz * sz, 0.0);
 
-    double px_pitch_print_mm = px_pitch_film_mm * M;
-    double N_eff = f_number * (1.0 + M);
+    double px_pitch_print_mm = px_pitch_film_mm * true_M;
+    double N_eff = f_number * (1.0 + true_M);
     double lambda_mm = lambda_um * 1e-3;
     double emul_px = (emul_r0_print_um * 1e-3) / px_pitch_print_mm;
 
-    // Classic Double-Gauss adds mild residual spherical/chromatic softening; Modern APO is diffraction-limited
-    double classic_sigma_px = (lens_type == 1) ? (0.38 * (lambda_um / 0.5876)) : 0.0;
+    if (lens_type == LENS_APO || lens.empty()) {
+        constexpr int SUB = 4;
+        for (int ky = -rad; ky <= rad; ++ky) {
+            for (int kx = -rad; kx <= rad; ++kx) {
+                double val = 0.0;
+                for (int sy = 0; sy < SUB; ++sy) {
+                    for (int sx = 0; sx < SUB; ++sx) {
+                        double dx = kx + (sx + 0.5) / SUB - 0.5;
+                        double dy = ky + (sy + 0.5) / SUB - 0.5;
+                        double r_px = std::sqrt(dx * dx + dy * dy);
+                        double r_mm = r_px * px_pitch_print_mm;
+                        double x = PI * r_mm / (lambda_mm * N_eff);
+                        double airy = (x < 1e-7) ? 1.0 : std::pow(2.0 * std::cyl_bessel_j(1, x) / x, 2.0);
+                        double emul = 0.025 * std::exp(-r_px / std::max(0.12, emul_px));
+                        val += (airy + emul);
+                    }
+                }
+                acc[(ky + rad) * sz + (kx + rad)] = val / (SUB * SUB);
+            }
+        }
+    } else {
+        // Ray-trace 21x21 pupil grid through actual glass surfaces
+        double chief_x = -field_mm * true_M;
+        {
+            double hx, hy;
+            Vec3 p0{field_mm, 0.0, z_obj};
+            Vec3 d0 = Vec3{-field_mm, 0.0, z_stop - z_obj}.normalized();
+            if (trace_ray(lens, 0.58756, p0, d0, z_img, hx, hy)) chief_x = hx;
+        }
 
-    constexpr int SUB = 4;
-    for (int ky = -rad; ky <= rad; ++ky) {
-        for (int kx = -rad; kx <= rad; ++kx) {
-            double val = 0.0;
-            for (int sy = 0; sy < SUB; ++sy) {
-                for (int sx = 0; sx < SUB; ++sx) {
-                    double dx = kx + (sx + 0.5) / SUB - 0.5;
-                    double dy = ky + (sy + 0.5) / SUB - 0.5;
+        double max_p = 10.5;
+        constexpr int NGRID = 21;
+        std::vector<std::pair<double, double>> spots;
+        spots.reserve(NGRID * NGRID);
+        for (int iy = -NGRID / 2; iy <= NGRID / 2; ++iy) {
+            for (int ix = -NGRID / 2; ix <= NGRID / 2; ++ix) {
+                double px = (ix / double(NGRID / 2)) * max_p;
+                double py = (iy / double(NGRID / 2)) * max_p;
+                Vec3 p0{field_mm, 0.0, z_obj};
+                Vec3 d0 = Vec3{px - field_mm, py, z_stop - z_obj}.normalized();
+                double hx, hy;
+                if (trace_ray(lens, lambda_um, p0, d0, z_img, hx, hy)) {
+                    double dx_px = ((hx - chief_x) / px_pitch_print_mm) * geo_scale;
+                    double dy_px = (hy / px_pitch_print_mm) * geo_scale;
+                    // Clamp extreme marginal outliers to keep kernel well-behaved
+                    double dr = std::sqrt(dx_px * dx_px + dy_px * dy_px);
+                    if (dr > rad * 0.85) {
+                        dx_px *= (rad * 0.85) / dr;
+                        dy_px *= (rad * 0.85) / dr;
+                    }
+                    spots.push_back({dx_px, dy_px});
+                }
+            }
+        }
+        if (spots.empty()) spots.push_back({0.0, 0.0});
+
+        // Convolve traced ray spots with exact Airy disk + short-range emulsion
+        for (const auto& sp : spots) {
+            for (int ky = -rad; ky <= rad; ++ky) {
+                for (int kx = -rad; kx <= rad; ++kx) {
+                    double dx = kx - sp.first;
+                    double dy = ky - sp.second;
                     double r_px = std::sqrt(dx * dx + dy * dy);
                     double r_mm = r_px * px_pitch_print_mm;
                     double x = PI * r_mm / (lambda_mm * N_eff);
                     double airy = (x < 1e-7) ? 1.0 : std::pow(2.0 * std::cyl_bessel_j(1, x) / x, 2.0);
                     double emul = 0.025 * std::exp(-r_px / std::max(0.12, emul_px));
-                    double classic = (classic_sigma_px > 0.0)
-                        ? 0.25 * std::exp(-0.5 * (r_px * r_px) / (classic_sigma_px * classic_sigma_px))
-                        : 0.0;
-                    val += (airy + emul + classic);
+                    acc[(ky + rad) * sz + (kx + rad)] += (airy + emul);
                 }
             }
-            acc[(ky + rad) * sz + (kx + rad)] = val / (SUB * SUB);
         }
     }
 
     double sum = 0.0;
     for (double v : acc) sum += v;
-    std::vector<float> ker(sz * sz);
-    for (size_t i = 0; i < acc.size(); ++i) ker[i] = float(acc[i] / sum);
+    std::vector<float> ker(sz * sz, 0.0f);
+    if (sum > 0.0) {
+        for (size_t i = 0; i < acc.size(); ++i) ker[i] = float(acc[i] / sum);
+    } else {
+        ker[rad * sz + rad] = 1.0f;
+    }
     return ker;
+}
+
+static int parse_lens_type(const std::string& s) {
+    if (s == "ultron" || s == "zenitar") return LENS_ULTRON;
+    if (s == "volna9" || s == "volna-9") return LENS_VOLNA9;
+    if (s == "tessar" || s == "industar") return LENS_TESSAR;
+    if (s == "classic") return LENS_CLASSIC;
+    return LENS_APO;
+}
+
+static const char* lens_name(int t) {
+    switch (t) {
+        case LENS_ULTRON:  return "Zenitar-M/Ultron";
+        case LENS_VOLNA9:  return "Volna-9 Macro";
+        case LENS_TESSAR:  return "Tessar";
+        case LENS_CLASSIC: return "Classic Double-Gauss";
+        default:           return "Modern APO";
+    }
 }
 
 static void print_usage(const char* prog) {
     std::fprintf(stderr,
         "Usage: %s --in <input.jpg> --out <output.jpg> [options]\n"
         "  --film-mm <36.0>         Film frame width in mm\n"
-        "  --print-mm <457.2>       Print width in mm (12R=457.2, 8R=304.8, 16R=508.0)\n"
+        "  --print-mm <457.2>       Print width in mm\n"
         "  --fstop <5.6>            Enlarger lens aperture\n"
-        "  --lens <apo|classic>     Enlarger lens model\n"
+        "  --lens <apo|ultron|volna9|tessar|classic>\n"
         "  --scatter <0.22>         Paper subsurface scattering weight (0..1)\n"
         "  --scatter-radius <1.0>   Paper scattering length scale (0.2..3.0)\n"
         "  --wavelength-sep <1.0>   R/G/B wavelength penetration separation (0..2)\n"
         "  --chroma-smooth <0.35>   Minilab scanner chroma-only grain neutralization (0..1)\n"
         "  --print-density <0.30>   Reflective print D-max & shoulder roll-off (0..1)\n"
-        "  --dmax <2.20>            Paper D-max (2.00..2.35)\n"
+        "  --dmax <2.20>            Paper D-max (1.8..2.5)\n"
         "  --preview-w <0>          Optional downscale width for fast GUI preview\n"
         "  --quality <96>           Output JPEG quality\n", prog);
 }
@@ -176,7 +484,7 @@ int main(int argc, char** argv) {
         else if (a == "--film-mm") p.film_width_mm = std::stod(next());
         else if (a == "--print-mm") p.print_width_mm = std::stod(next());
         else if (a == "--fstop") p.f_number = std::stod(next());
-        else if (a == "--lens") p.lens_type = (next() == "classic") ? 1 : 0;
+        else if (a == "--lens") p.lens_type = parse_lens_type(next());
         else if (a == "--scatter") p.paper_scatter = std::clamp(std::stod(next()), 0.0, 1.0);
         else if (a == "--scatter-radius") p.scatter_radius = std::clamp(std::stod(next()), 0.2, 3.0);
         else if (a == "--wavelength-sep") p.wavelength_sep = std::clamp(std::stod(next()), 0.0, 2.0);
@@ -202,7 +510,6 @@ int main(int argc, char** argv) {
     jpeg_read_header(&cinfo, TRUE);
     cinfo.out_color_space = JCS_RGB;
 
-    // Fast DCT scaling if preview_max_w is requested
     if (p.preview_max_w > 0) {
         if (int(cinfo.image_width) / 4 >= p.preview_max_w) {
             cinfo.scale_num = 1; cinfo.scale_denom = 4;
@@ -211,8 +518,7 @@ int main(int argc, char** argv) {
         }
     }
     jpeg_start_decompress(&cinfo);
-    int W = cinfo.output_width;
-    int H = cinfo.output_height;
+    int W = cinfo.output_width, H = cinfo.output_height;
     std::vector<unsigned char> raw(size_t(W) * H * 3);
     while (cinfo.output_scanline < cinfo.output_height) {
         unsigned char* row = &raw[size_t(cinfo.output_scanline) * W * 3];
@@ -222,7 +528,7 @@ int main(int argc, char** argv) {
     jpeg_destroy_decompress(&cinfo);
     std::fclose(fin);
 
-    // 2. Convert to Linear Light planes (R, G, B)
+    // 2. Linear Light planes
     size_t N = size_t(W) * H;
     std::vector<float> ch[3];
     for (int c = 0; c < 3; ++c) ch[c].resize(N);
@@ -234,115 +540,164 @@ int main(int argc, char** argv) {
         ch[2][i] = srgb_to_linear(raw[i * 3 + 2]);
     }
 
-    // 3. Optional Chroma-only scanner dye-cloud neutralization (zero luma detail loss)
+    // 3. Chroma-only minilab scanner dye-cloud neutralization
     if (p.chroma_smooth > 0.001) {
         std::vector<float> Y(N), Cb(N), Cr(N), Cb_s, Cr_s;
         #pragma omp parallel for schedule(static)
         for (size_t i = 0; i < N; ++i) {
             float r = ch[0][i], g = ch[1][i], b = ch[2][i];
             float y = 0.2126f * r + 0.7152f * g + 0.0722f * b;
-            Y[i]  = y;
-            Cb[i] = b - y;
-            Cr[i] = r - y;
+            Y[i] = y; Cb[i] = b - y; Cr[i] = r - y;
         }
-        // Scale radius proportionally to image width (at 6774px, sigma ~ 3.5 * chroma_smooth)
         double c_sigma = (W / 1920.0) * (1.2 + 2.2 * p.chroma_smooth);
         separable_exp_blur(Cb, Cb_s, W, H, c_sigma);
         separable_exp_blur(Cr, Cr_s, W, H, c_sigma);
         float blend = float(p.chroma_smooth);
         #pragma omp parallel for schedule(static)
         for (size_t i = 0; i < N; ++i) {
-            float y  = Y[i];
+            float y = Y[i];
             float cb = Cb[i] * (1.0f - blend) + Cb_s[i] * blend;
             float cr = Cr[i] * (1.0f - blend) + Cr_s[i] * blend;
-            float r  = y + cr;
-            float b  = y + cb;
-            float g  = (y - 0.2126f * r - 0.0722f * b) / 0.7152f;
+            float r = y + cr, b = y + cb;
+            float g = (y - 0.2126f * r - 0.0722f * b) / 0.7152f;
             ch[0][i] = std::max(0.0f, r);
             ch[1][i] = std::max(0.0f, g);
             ch[2][i] = std::max(0.0f, b);
         }
     }
 
-    // 4. Stage 1 Optics: Wavelength-dependent Airy Diffraction + 3-Layer Emulsion PSF
+    // 4. Stage 1 Optics: Ray-traced lens PSF (3 radial field zones) + Airy diffraction + emulsion
     double M = p.print_width_mm / p.film_width_mm;
     double px_pitch_film_mm = p.film_width_mm / double(W);
     double px_pitch_print_mm = px_pitch_film_mm * M;
 
-    // Fraunhofer C(656.3nm), d(587.6nm), F(486.1nm)
+    std::vector<Surface> lens;
+    double geo_scale = 0.0, glare_coeff = 0.0;
+    double z_obj = 0.0, z_img = 0.0, true_M = M, z_stop = 0.0;
+    if (p.lens_type != LENS_APO) {
+        lens = build_lens_prescription(p.lens_type, p.f_number, geo_scale, glare_coeff);
+        calibrate_conjugates(lens, M, z_obj, z_img, true_M, z_stop);
+    }
+
     const double lambdas[3] = { 0.65627, 0.58756, 0.48613 };
-    // Emulsion depth separation: Red(bottom) penetrates deeper than Green(mid) and Blue(top)
-    double base_emul = 10.0; // um on print plane
+    double base_emul = 10.0;
     double sep = p.wavelength_sep;
     const double emul_um[3] = {
-        base_emul * (1.0 + 0.35 * sep), // Red: deepest emulsion layer
-        base_emul * 1.0,                // Green: middle layer
-        base_emul * std::max(0.4, 1.0 - 0.30 * sep) // Blue: top layer
+        base_emul * (1.0 + 0.35 * sep),
+        base_emul * 1.0,
+        base_emul * std::max(0.4, 1.0 - 0.30 * sep)
     };
+    const double fields[3] = { 0.0, p.film_width_mm * 0.28, p.film_width_mm * 0.50 };
 
     constexpr int RAD = 4;
     int ksz = 2 * RAD + 1;
+    std::vector<float> psf[3][3]; // [zone][channel]
+    for (int z = 0; z < 3; ++z) {
+        for (int c = 0; c < 3; ++c) {
+            psf[z][c] = build_lens_psf(p.lens_type, lens, z_obj, z_img, true_M, z_stop,
+                                       geo_scale, lambdas[c], p.f_number, fields[z],
+                                       px_pitch_film_mm, emul_um[c], RAD);
+        }
+    }
+
     std::vector<float> opt[3];
-    for (int c = 0; c < 3; ++c) {
-        auto ker = build_lens_emulsion_psf(lambdas[c], p.f_number, M, px_pitch_film_mm,
-                                           emul_um[c], p.lens_type, RAD);
-        opt[c].resize(N);
+    for (int c = 0; c < 3; ++c) opt[c].resize(N);
+    double cx = W * 0.5, cy = H * 0.5;
+    double max_r = std::sqrt(cx * cx + cy * cy);
+
+    if (p.lens_type == LENS_APO) {
+        // Spatially uniform diffraction-limited APO
+        for (int c = 0; c < 3; ++c) {
+            const auto& ker = psf[0][c];
+            #pragma omp parallel for schedule(static)
+            for (int y = 0; y < H; ++y) {
+                for (int x = 0; x < W; ++x) {
+                    float acc = 0.0f;
+                    for (int ky = -RAD; ky <= RAD; ++ky) {
+                        int sy = std::clamp(y + ky, 0, H - 1);
+                        int krow = (ky + RAD) * ksz;
+                        for (int kx = -RAD; kx <= RAD; ++kx) {
+                            acc += ch[c][size_t(sy) * W + std::clamp(x + kx, 0, W - 1)] * ker[krow + (kx + RAD)];
+                        }
+                    }
+                    opt[c][size_t(y) * W + x] = acc;
+                }
+            }
+        }
+    } else {
+        // Field-dependent radial interpolation (center -> mid -> edge) for Ultron/Volna-9/Tessar/Classic
         #pragma omp parallel for schedule(static)
         for (int y = 0; y < H; ++y) {
             for (int x = 0; x < W; ++x) {
-                float acc = 0.0f;
+                double rx = (x - cx) / max_r, ry = (y - cy) / max_r;
+                double rn = std::min(1.0, std::sqrt(rx * rx + ry * ry));
+                int z0 = (rn < 0.5) ? 0 : 1;
+                int z1 = z0 + 1;
+                float alpha = float((rn < 0.5) ? (rn * 2.0) : ((rn - 0.5) * 2.0));
+                float w0 = 1.0f - alpha, w1 = alpha;
+
+                float sum[3] = {0.0f, 0.0f, 0.0f};
                 for (int ky = -RAD; ky <= RAD; ++ky) {
                     int sy = std::clamp(y + ky, 0, H - 1);
                     int krow = (ky + RAD) * ksz;
                     for (int kx = -RAD; kx <= RAD; ++kx) {
                         int sx = std::clamp(x + kx, 0, W - 1);
-                        acc += ch[c][size_t(sy) * W + sx] * ker[krow + (kx + RAD)];
+                        int kidx = krow + (kx + RAD);
+                        size_t pidx = size_t(sy) * W + sx;
+                        for (int c = 0; c < 3; ++c) {
+                            float kv = w0 * psf[z0][c][kidx] + w1 * psf[z1][c][kidx];
+                            sum[c] += ch[c][pidx] * kv;
+                        }
                     }
                 }
-                opt[c][size_t(y) * W + x] = acc;
+                size_t oidx = size_t(y) * W + x;
+                opt[0][oidx] = sum[0];
+                opt[1][oidx] = sum[1];
+                opt[2][oidx] = sum[2];
             }
         }
     }
 
+    // Subtle coating veiling glare for non-APO classical glass
+    if (glare_coeff > 0.0) {
+        for (int c = 0; c < 3; ++c) {
+            double mean = 0.0;
+            #pragma omp parallel for reduction(+:mean)
+            for (size_t i = 0; i < N; ++i) mean += opt[c][i];
+            mean /= double(N);
+            float g = float(glare_coeff), keep = 1.0f - g, gm = float(mean * glare_coeff);
+            #pragma omp parallel for schedule(static)
+            for (size_t i = 0; i < N; ++i) opt[c][i] = opt[c][i] * keep + gm;
+        }
+    }
+
     // 5. Stage 2 Optics: High-grade Paper Subsurface Scattering (TiO2 / Baryta Fiber Base)
-    // Kubelka-Munk multi-scale lateral light transport inside paper fibers:
-    //   - Short subsurface halo (~180-320um on 12R print): fills micro grain gaps (Yule-Nielsen optical dot gain)
-    //   - Broad paper fiber scatter (~1.2-2.2mm on 12R print): subtle luminous paper glow
-    // Wavelength dependence: longer wavelengths (Red) travel further through paper fibers than Blue.
     if (p.paper_scatter > 0.001) {
         const double wlen_mult[3] = {
-            1.0 + 0.38 * sep,               // Red: deepest paper fiber penetration
-            1.0,                            // Green: reference
-            std::max(0.45, 1.0 - 0.32 * sep) // Blue: shallower Rayleigh-scattered reflection
+            1.0 + 0.38 * sep,
+            1.0,
+            std::max(0.45, 1.0 - 0.32 * sep)
         };
-
-        float w_short = float(p.paper_scatter * 0.65); // Micro paper scatter (optical dot gain)
-        float w_broad = float(p.paper_scatter * 0.14); // Broad fiber luminescence
+        float w_short = float(p.paper_scatter * 0.65);
+        float w_broad = float(p.paper_scatter * 0.14);
         float w_direct = std::max(0.0f, 1.0f - w_short - w_broad);
 
         for (int c = 0; c < 3; ++c) {
-            double short_mm = 0.24 * p.scatter_radius * wlen_mult[c]; // ~0.24mm on 12R print
-            double broad_mm = 1.60 * p.scatter_radius * wlen_mult[c]; // ~1.60mm on 12R print
-            double short_px = short_mm / px_pitch_print_mm;
-            double broad_px = broad_mm / px_pitch_print_mm;
-
+            double short_px = (0.24 * p.scatter_radius * wlen_mult[c]) / px_pitch_print_mm;
+            double broad_px = (1.60 * p.scatter_radius * wlen_mult[c]) / px_pitch_print_mm;
             std::vector<float> s_short, s_broad;
             separable_exp_blur(opt[c], s_short, W, H, short_px);
             separable_exp_blur(opt[c], s_broad, W, H, broad_px);
-
             #pragma omp parallel for schedule(static)
             for (size_t i = 0; i < N; ++i) {
-                // Direct specular/emulsion reflection + subsurface paper scatter (energy-conserving)
                 opt[c][i] = w_direct * opt[c][i] + w_short * s_short[i] + w_broad * s_broad[i];
             }
         }
     }
 
     // 6. Stage 3: Reflective Paper Optical Density (D-max & Neutral Highlight Shoulder)
-    // Converts emissive monitor light into physical reflective print reflectance:
-    //   R_min = 10^(-Dmax), R_max = 0.985 (neutral high-white paper base, no vintage yellow cast)
     std::vector<unsigned char> out_srgb(N * 3);
-    float r_min = float(std::pow(10.0, -p.dmax)); // e.g., Dmax 2.20 -> 0.0063 linear reflectance
+    float r_min = float(std::pow(10.0, -p.dmax));
     float r_max = 0.988f;
     float d_blend = float(p.print_density);
 
@@ -351,8 +706,6 @@ int main(int argc, char** argv) {
         for (int c = 0; c < 3; ++c) {
             float v = std::clamp(opt[c][i], 0.0f, 1.0f);
             if (d_blend > 0.001f) {
-                // Smooth paper shoulder roll-off (highlights never hard-clip like digital)
-                // and physical paper D-max floor
                 float v_roll = v / (1.0f + 0.14f * v) * 1.14f;
                 float v_print = r_min + (r_max - r_min) * std::clamp(v_roll, 0.0f, 1.0f);
                 v = v * (1.0f - d_blend) + v_print * d_blend;
@@ -383,7 +736,7 @@ int main(int argc, char** argv) {
     jpeg_destroy_compress(&ocinfo);
     std::fclose(fout);
 
-    std::printf("digiFilmLab rendered: %s (%dx%d, M=%.2fx, f/%.1f, scatter=%.2f)\n",
-                p.output_path.c_str(), W, H, M, p.f_number, p.paper_scatter);
+    std::printf("digiFilmLab rendered: %s (%dx%d, lens=%s, M=%.2fx, f/%.1f)\n",
+                p.output_path.c_str(), W, H, lens_name(p.lens_type), true_M, p.f_number);
     return 0;
 }
